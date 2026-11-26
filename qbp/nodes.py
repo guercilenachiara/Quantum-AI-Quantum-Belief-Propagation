@@ -4,7 +4,7 @@ Every node takes probability vectors on grids and returns the output probabiliti
 together with the output grid, so nodes can be chained and checked against the
 closed-form rules in qbp.grid.
 
-Owner: person A (scaling, equality). The addition node comes from the starter notebook.
+Scaling and equality are to be completed. The addition node comes from the starter notebook.
 """
 
 import numpy as np
@@ -45,7 +45,7 @@ def addition_node(px, grid_x: Grid, py, grid_y: Grid):
 def scaling_node(a, py, grid_y: Grid):
     """Scaling node z = a * y (notebook section 3).
 
-    TODO (person A): work out what happens to the probabilities and to the grid.
+    TODO: work out what happens to the probabilities and to the grid.
     Returns (pz, grid_z).
     """
     raise NotImplementedError
@@ -56,7 +56,7 @@ def equality_node(px, py, grid: Grid):
 
     Both messages must be on the same grid.
 
-    TODO (person A): design and implement the circuit.
+    TODO: design and implement the circuit.
     Returns (pz, p_succ): output probabilities on `grid` and the fraction of
     shots that can be used.
     """

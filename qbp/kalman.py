@@ -3,7 +3,6 @@
 Model: x_t = x_{t-1} + u_t, u_t ~ N(4, 0.01), y_t ~ N(x_t, 2), prior x_0 ~ N(1, 0.5).
 One step: predict with the addition node, update with the equality node.
 
-Owner: person B.
 """
 
 from .grid import addition_closed, equality_closed
@@ -28,7 +27,7 @@ def kalman_closed(ys, m0=M0, v0=V0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y):
 def kalman_hybrid(ys, n_qubits, shots=None):
     """Quantum filter with decode / re-encode between nodes.
 
-    TODO (person B). Returns a list of (mean, variance) after each step.
+    TODO. Returns a list of (mean, variance) after each step.
     """
     raise NotImplementedError
 
@@ -37,6 +36,6 @@ def kalman_fully_quantum(ys, n_qubits):
     """Quantum filter without decoding in between: nodes act directly on the
     previous output register.
 
-    TODO (person B). Report the number of qubits and the overall success probability.
+    TODO. Report the number of qubits and the overall success probability.
     """
     raise NotImplementedError
