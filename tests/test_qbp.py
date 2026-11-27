@@ -1,0 +1,218 @@
+"""Automatic checks for the qbp package.
+
+Run from the repository root with:  python -m pytest tests
+
+Each test checks a node or the encoding against an exact reference, so a change that
+breaks something is caught before it reaches the notebooks.
+"""
+
+import numpy as np
+import pennylane as qml
+import pytest
+
+from qbp import Grid, addition_closed, decode, equality_closed, gaussian_probs, grid_around, scaling_closed
+from qbp.encoding import ENCODINGS, gr_angles, grover_rudolph, grover_rudolph_gray, prepare
+from qbp.nodes import addition_node, equality_node, equality_node_sampled, scaling_node
+
+dev = qml.device("default.qubit")
+
+
+def state_of(load, p, n):
+    @qml.qnode(dev)
+    def circuit():
+        load(p, list(range(n)))
+        return qml.state()
+
+    return circuit()
+
+
+# ---------------------------------------------------------------- encoding
+
+def test_paper_example_angles():
+    """Triangle density, n = 3: the angles of arXiv:2601.17930, Section 5.1."""
+    edges = np.linspace(0, 1, 9)
+    cdf = np.where(edges <= 0.5, 2 * edges**2, 1 - 2 * (1 - edges) ** 2)
+    angles = gr_angles(np.diff(cdf))
+    assert np.allclose(angles[0], [np.pi / 4])
+    assert np.allclose(angles[1], [np.pi / 3, np.pi / 6])
+    assert np.allclose(angles[2], [np.pi / 3, np.arccos(np.sqrt(15) / 6),
+                                   np.arccos(np.sqrt(21) / 6), np.pi / 6])
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 5, 6])
+@pytest.mark.parametrize("load", [grover_rudolph, grover_rudolph_gray])
+def test_grover_rudolph_amplitudes(n, load):
+    """Both Grover-Rudolph circuits prepare sum_k sqrt(p_k)|k>, also with empty grid points."""
+    rng = np.random.default_rng(n)
+    p = rng.random(2**n) ** 3
+    p[rng.random(2**n) < 0.2] = 0.0
+    p[0] += 1e-3
+    p /= p.sum()
+    assert np.allclose(state_of(load, p, n), np.sqrt(p), atol=1e-10)
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+def test_prepare_matches_stateprep(encoding):
+    grid = grid_around(1.0, 0.5, 5)
+    p = gaussian_probs(1.0, 0.5, *grid)
+    state = state_of(lambda q, w: prepare(q, w, encoding), p, 5)
+    assert np.allclose(state, np.sqrt(p), atol=1e-10)
+
+
+def test_prepare_rejects_unknown_encoding():
+    with pytest.raises(ValueError):
+        state_of(lambda q, w: prepare(q, w, "magic"), np.ones(4) / 4, 2)
+
+
+# ---------------------------------------------------------------- addition node
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+def test_addition_node(encoding):
+    mx, vx, my, vy = 1.0, 0.5, 2.0, 0.3
+    n, delta = 5, 0.2
+    gx = Grid(mx - 0.5 * delta * (2**n - 1), delta, n)
+    gy = Grid(my - 0.5 * delta * (2**n - 1), delta, n)
+    px, py = gaussian_probs(mx, vx, *gx), gaussian_probs(my, vy, *gy)
+    pz, gz = addition_node(px, gx, py, gy, encoding=encoding)
+
+    # exact: the output is the convolution of the input distributions
+    assert np.allclose(pz[: 2 ** (n + 1) - 1], np.convolve(px, py), atol=1e-12)
+    # against the closed form, up to the discretization error of the inputs
+    mean, var = decode(pz, *gz)
+    m_ref, v_ref = addition_closed(mx, vx, my, vy)
+    assert abs(mean - m_ref) < 1e-3 and abs(var - v_ref) / v_ref < 1e-2
+
+
+def test_addition_node_needs_same_spacing():
+    with pytest.raises(ValueError):
+        addition_node(np.ones(4) / 4, Grid(0, 0.1, 2), np.ones(4) / 4, Grid(0, 0.2, 2))
+
+
+# ---------------------------------------------------------------- scaling node
+
+@pytest.mark.parametrize("a", [-1.5, -0.2, 0.5, 2.0])
+@pytest.mark.parametrize("method", ["flip", "relabel"])
+@pytest.mark.parametrize("encoding", ENCODINGS)
+def test_scaling_node(a, method, encoding):
+    my, vy = 2.0, 0.3
+    grid = grid_around(my, vy, 5)
+    py = gaussian_probs(my, vy, *grid)
+    pz, gz = scaling_node(a, py, grid, method=method, encoding=encoding)
+
+    m_y, v_y = decode(py, *grid)
+    m_z, v_z = decode(pz, *gz)
+    assert np.isclose(m_z, a * m_y, atol=1e-12) and np.isclose(v_z, a**2 * v_y, atol=1e-12)
+    m_ref, v_ref = scaling_closed(a, my, vy)
+    assert abs(m_z - m_ref) < 1e-9 and abs(v_z - v_ref) / v_ref < 1e-3
+    if method == "flip":
+        assert gz.delta > 0
+
+
+def test_scaling_node_rejects_zero():
+    with pytest.raises(ValueError):
+        scaling_node(0.0, np.ones(4) / 4, Grid(0, 1, 2))
+
+
+# ---------------------------------------------------------------- equality node
+
+def _equality_setup(mx=1.0, vx=0.5, my=2.0, vy=1.0, n=6):
+    grid = grid_around(0.5 * (mx + my), max(vx, vy), n, width=5.0)
+    return grid, gaussian_probs(mx, vx, *grid), gaussian_probs(my, vy, *grid)
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+def test_equality_node_exact(encoding):
+    """Output = normalized product of the inputs; p_succ = overlap sum px * py."""
+    grid, px, py = _equality_setup()
+    pz, p_succ = equality_node(px, py, grid, encoding=encoding)
+    product = px * py
+    assert np.allclose(pz, product / product.sum(), atol=1e-12)
+    assert np.isclose(p_succ, product.sum(), atol=1e-12)
+
+
+@pytest.mark.parametrize("mx, vx, my, vy", [(1.0, 0.5, 2.0, 1.0), (0.0, 1.0, 0.0, 1.0), (-1.0, 0.3, 1.5, 2.0)])
+def test_equality_node_closed_form(mx, vx, my, vy):
+    grid, px, py = _equality_setup(mx, vx, my, vy)
+    pz, _ = equality_node(px, py, grid)
+    mean, var = decode(pz, *grid)
+    m_ref, v_ref = equality_closed(mx, vx, my, vy)
+    assert abs(mean - m_ref) < 1e-6 and abs(var - v_ref) / v_ref < 1e-4
+
+
+def test_equality_node_sampled():
+    """With shots: the kept fraction and the decoded mean agree with the exact node within the noise."""
+    grid, px, py = _equality_setup()
+    shots = 50_000
+    pz_exact, p_succ = equality_node(px, py, grid)
+    pz_est, n_kept = equality_node_sampled(px, py, grid, shots, seed=3)
+    sd_kept = np.sqrt(shots * p_succ * (1 - p_succ))
+    assert abs(n_kept - shots * p_succ) < 5 * sd_kept
+    m_exact, v_exact = decode(pz_exact, *grid)
+    m_est, _ = decode(pz_est, *grid)
+    assert abs(m_est - m_exact) < 5 * np.sqrt(v_exact / n_kept)
+
+
+def test_equality_node_needs_same_grid():
+    grid = Grid(0.0, 0.1, 3)
+    with pytest.raises(ValueError):
+        equality_node(np.ones(8) / 8, np.ones(4) / 4, grid)
+
+
+# ---------------------------------------------------------------- adders
+
+def test_qft_adder_equals_outadder():
+    rng = np.random.default_rng(5)
+    for nx, ny in [(3, 3), (4, 2), (5, 3)]:
+        px, py = rng.random(2**nx), rng.random(2**ny)
+        px, py = px / px.sum(), py / py.sum()
+        gx, gy = Grid(0.0, 0.1, nx), Grid(1.0, 0.1, ny)
+        p_qft, _ = addition_node(px, gx, py, gy, adder="qft")
+        p_lib, _ = addition_node(px, gx, py, gy, adder="pennylane")
+        assert np.allclose(p_qft, p_lib, atol=1e-12)
+
+
+# ---------------------------------------------------------------- Kalman filter
+
+from qbp.kalman import kalman_closed, kalman_hybrid, kalman_step  # noqa: E402
+from qbp.shots import rms_error, sample_node  # noqa: E402
+
+
+def test_kalman_one_step_exact():
+    step = kalman_step(1.0, 0.5, 5.8)
+    (m_ref, v_ref), = kalman_closed([5.8])
+    m, v = step["posterior"]
+    assert abs(m - m_ref) < 1e-6 and abs(v - v_ref) / v_ref < 1e-5
+    mp, vp = step["prediction"]
+    assert abs(mp - 5.0) < 1e-9 and abs(vp - 0.51) < 1e-5
+
+
+def test_kalman_several_steps_exact():
+    ys = [5.8, 10.1, 13.7]
+    for step, (m_ref, v_ref) in zip(kalman_hybrid(ys), kalman_closed(ys)):
+        m, v = step["posterior"]
+        assert abs(m - m_ref) < 1e-6 and abs(v - v_ref) / v_ref < 1e-5
+
+
+def test_kalman_step_with_shots():
+    rng = np.random.default_rng(0)
+    step = kalman_step(1.0, 0.5, 5.8, shots=20_000, rng=rng)
+    (m_ref, v_ref), = kalman_closed([5.8])
+    m, v = step["posterior"]
+    assert abs(m - m_ref) < 5 * np.sqrt(v_ref / step["kept_shots"])
+
+
+# ---------------------------------------------------------------- shot analysis helpers
+
+def test_sample_node_keeps_fraction():
+    rng = np.random.default_rng(1)
+    kept = [sample_node(np.ones(8) / 8, 10_000, rng, p_succ=0.2)[1] for _ in range(20)]
+    assert abs(np.mean(kept) - 2000) < 5 * np.sqrt(10_000 * 0.2 * 0.8 / 20)
+
+
+def test_rms_error_scales_like_inverse_sqrt_shots():
+    grid = grid_around(0.0, 1.0, 6)
+    p = gaussian_probs(0.0, 1.0, *grid)
+    ref = decode(p, *grid)
+    rms_m, _, failed = rms_error(p, grid, ref, [1_000, 100_000], 200, np.random.default_rng(2))
+    assert np.all(failed == 0)
+    assert 7 < rms_m[0] / rms_m[1] < 13          # sqrt(100) = 10

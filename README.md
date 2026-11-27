@@ -28,6 +28,7 @@ the read-out, and extensions (fully quantum chain of nodes, amplitude amplificat
 ```
 ├── qbp/                    shared Python package
 │   ├── grid.py             grids, discretized Gaussians, decoding, closed-form updates
+│   ├── encoding.py         Grover-Rudolph state preparation
 │   ├── nodes.py            addition, scaling and equality nodes
 │   ├── amplification.py    amplitude amplification for the equality node
 │   ├── kalman.py           closed-form, hybrid and fully quantum Kalman filters
@@ -38,10 +39,12 @@ the read-out, and extensions (fully quantum chain of nodes, amplitude amplificat
 │   └── 03_amplitude_amplification.ipynb  amplitude amplification
 ├── notebooks/
 │   ├── 00_starter.ipynb    original starter notebook
-│   ├── 01_nodes.ipynb      scaling and equality nodes
-│   ├── 02_kalman.ipynb     Kalman filter
-│   ├── 03_shots.ipynb      shot analysis
-│   └── 04_extensions.ipynb extensions and final figures
+│   ├── 01_encoding.ipynb   Grover-Rudolph encoding of a message
+│   ├── 02_nodes.ipynb      scaling and equality nodes
+│   ├── 03_kalman.ipynb     Kalman filter
+│   ├── 04_shots.ipynb      shot analysis
+│   └── 05_extensions.ipynb extensions and final figures
+├── tests/                  automatic checks (python -m pytest tests)
 ├── figures/                figures
 ├── results/                numerical results
 ├── report/                 report

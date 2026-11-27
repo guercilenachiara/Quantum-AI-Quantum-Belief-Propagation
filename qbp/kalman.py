@@ -2,10 +2,15 @@
 
 Model: x_t = x_{t-1} + u_t, u_t ~ N(4, 0.01), y_t ~ N(x_t, 2), prior x_0 ~ N(1, 0.5).
 One step: predict with the addition node, update with the equality node.
-
+Between nodes the message is decoded to (mean, variance) and re-encoded on a new grid,
+the encode / decode interface the paper uses between its spiking nodes.
 """
 
-from .grid import addition_closed, equality_closed
+import numpy as np
+
+from .grid import Grid, addition_closed, decode, equality_closed, gaussian_probs, grid_around
+from .nodes import addition_node, equality_node
+from .shots import sample_node
 
 # Parameters of the paper's example
 M0, V0 = 1.0, 0.5        # prior
@@ -24,18 +29,94 @@ def kalman_closed(ys, m0=M0, v0=V0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y):
     return out
 
 
-def kalman_hybrid(ys, n_qubits, shots=None):
-    """Quantum filter with decode / re-encode between nodes.
+def centered_grid(m, v, delta, width=5.0, max_qubits=10):
+    """Grid with spacing `delta`, centred on m, with the fewest qubits covering m +/- width sd."""
+    points_needed = 2 * width * np.sqrt(v) / delta + 1
+    n = int(np.ceil(np.log2(max(points_needed, 2))))
+    if n > max_qubits:
+        raise ValueError(f"{n} qubits needed for this spacing; raise delta or max_qubits")
+    return Grid(m - 0.5 * delta * (2**n - 1), delta, n)
 
-    TODO. Returns a list of (mean, variance) after each step.
+
+def predict_grids(m, v, mu_u, var_u, points_per_sd=1.5, width=5.0, max_qubits=10):
+    """Grids for the addition node. Both registers need the same spacing, so the spacing is set by
+    the narrower of the two messages (`points_per_sd` grid points per standard deviation)."""
+    delta = min(np.sqrt(v), np.sqrt(var_u)) / points_per_sd
+    return (centered_grid(m, v, delta, width, max_qubits),
+            centered_grid(mu_u, var_u, delta, width, max_qubits))
+
+
+def update_grid(m_pred, v_pred, y, var_y, n_qubits, width=5.0):
+    """Common grid for the equality node: centred between prediction and observation, covering
+    `width` standard deviations of the wider message (the starter notebook's convention)."""
+    return grid_around(0.5 * (m_pred + y), max(v_pred, var_y), n_qubits, width=width)
+
+
+def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
+                shots=None, rng=None, encoding="stateprep", points_per_sd=1.5):
+    """One filter step with the quantum nodes (decode / re-encode between them).
+
+    1. Predict: addition node on x_{t-1} ~ N(m, v) and u ~ N(mu_u, var_u); decode.
+    2. Update: equality node on the prediction and the likelihood N(y, var_y), re-encoded on a
+       common grid of n_update qubits; decode.
+
+    With shots=None the decoding uses the exact output probabilities. With an integer, each node
+    is read out with `shots` shots (only kept shots count for the equality node); `rng` is a
+    numpy Generator.
+
+    Returns a dict with the prediction, the posterior, p_succ, the kept shots and the grids.
     """
-    raise NotImplementedError
+    if shots is not None and rng is None:
+        rng = np.random.default_rng()
+
+    # 1. predict
+    gx, gu = predict_grids(m, v, mu_u, var_u, points_per_sd)
+    px, pu = gaussian_probs(m, v, *gx), gaussian_probs(mu_u, var_u, *gu)
+    p_pred, g_pred = addition_node(px, gx, pu, gu, encoding=encoding)
+    if shots is not None:
+        p_pred, _ = sample_node(p_pred, shots, rng)
+    m_pred, v_pred = decode(p_pred, *g_pred)
+
+    # 2. update
+    g_upd = update_grid(m_pred, v_pred, y, var_y, n_update)
+    p_prior = gaussian_probs(m_pred, v_pred, *g_upd)
+    p_lik = gaussian_probs(y, var_y, *g_upd)
+    p_post, p_succ = equality_node(p_prior, p_lik, g_upd, encoding=encoding)
+    n_kept = None
+    if shots is not None:
+        p_post, n_kept = sample_node(p_post, shots, rng, p_succ)
+        if p_post is None:
+            raise RuntimeError("no shot kept in the equality node; increase shots")
+    m_post, v_post = decode(p_post, *g_upd)
+
+    return {
+        "prediction": (m_pred, v_pred),
+        "posterior": (m_post, v_post),
+        "p_succ": p_succ,
+        "kept_shots": n_kept,
+        "qubits": {"predict": gx.n + gu.n + max(gx.n, gu.n) + 1, "update": 2 * n_update},
+        "grids": {"x": gx, "u": gu, "prediction": g_pred, "update": g_upd},
+    }
+
+
+def kalman_hybrid(ys, m0=M0, v0=V0, **step_kwargs):
+    """Quantum filter with decode / re-encode between nodes, over several observations.
+
+    Returns a list with the output of kalman_step for each observation.
+    """
+    m, v = m0, v0
+    out = []
+    for y in ys:
+        step = kalman_step(m, v, y, **step_kwargs)
+        m, v = step["posterior"]
+        out.append(step)
+    return out
 
 
 def kalman_fully_quantum(ys, n_qubits):
     """Quantum filter without decoding in between: nodes act directly on the
     previous output register.
 
-    TODO. Report the number of qubits and the overall success probability.
+    TODO (extension). Report the number of qubits and the overall success probability.
     """
     raise NotImplementedError
