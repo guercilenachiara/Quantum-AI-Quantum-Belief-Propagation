@@ -32,6 +32,10 @@ the read-out, and extensions (fully quantum chain of nodes, amplitude amplificat
 │   ├── amplification.py    amplitude amplification for the equality node
 │   ├── kalman.py           closed-form, hybrid and fully quantum Kalman filters
 │   └── shots.py            finite-shot sampling and error analysis
+├── demos/                  step 1: guided PennyLane demos
+│   ├── 01_quantum_arithmetic.ipynb       quantum arithmetic operators
+│   ├── 02_qft_arithmetic.ipynb           arithmetic with the QFT
+│   └── 03_amplitude_amplification.ipynb  amplitude amplification
 ├── notebooks/
 │   ├── 00_starter.ipynb    original starter notebook
 │   ├── 01_nodes.ipynb      scaling and equality nodes
@@ -59,5 +63,7 @@ Python 3.10+, [PennyLane](https://pennylane.ai), NumPy, SciPy, Matplotlib (see `
    [arXiv:1103.2774](https://arxiv.org/abs/1103.2774).
 4. N. Wiebe, C. Granade, *Can small quantum systems learn?*,
    [arXiv:1512.03145](https://arxiv.org/abs/1512.03145).
+5. A. Falcó, D. Falcó-Pomares, H. G. Matthies, *A Rigorous and Self-Contained Proof of the Grover-Rudolph
+   State Preparation Algorithm*, [arXiv:2601.17930](https://arxiv.org/abs/2601.17930) (2026).
 
 Further references are listed in [`references/`](references/README.md).
