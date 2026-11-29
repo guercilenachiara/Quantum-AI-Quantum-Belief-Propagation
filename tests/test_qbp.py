@@ -201,6 +201,23 @@ def test_kalman_step_with_shots():
     assert abs(m - m_ref) < 5 * np.sqrt(v_ref / step["kept_shots"])
 
 
+def test_simulate_car_statistics():
+    from qbp.kalman import MU_U, VAR_Y, simulate_car
+    xs, ys = simulate_car(2000, np.random.default_rng(3), outliers={5: 100.0})
+    steps = np.diff(np.concatenate([[1.0], xs]))
+    assert abs(steps.mean() - MU_U) < 0.01                    # sd of the mean: 0.1 / sqrt(2000)
+    noise = np.delete(ys - xs, 4)
+    assert abs(noise.var() - VAR_Y) < 0.3
+    assert ys[4] - xs[4] > 90                                 # the outlier is added at step 5
+
+
+def test_kalman_step_fails_cleanly_with_too_few_shots():
+    from qbp.kalman import FilterFailure
+    # y far from the prediction: p_succ ~ 1e-9, so 100 shots keep nothing
+    with pytest.raises(FilterFailure):
+        kalman_step(1.0, 0.5, 20.0, shots=100, rng=np.random.default_rng(0))
+
+
 # ---------------------------------------------------------------- shot analysis helpers
 
 def test_sample_node_keeps_fraction():

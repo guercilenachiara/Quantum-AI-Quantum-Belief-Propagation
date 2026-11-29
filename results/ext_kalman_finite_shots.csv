@@ -1,0 +1,4 @@
+shots,failed_runs,reps,rms_mean_t1,rms_mean_t2,rms_mean_t3,rms_mean_t4,rms_mean_t5,rms_mean_t6,rms_mean_t7,rms_mean_t8,rms_mean_t9,rms_mean_t10
+1000,30,30,nan,nan,nan,nan,nan,nan,nan,nan,nan,nan
+10000,4,30,0.027441,0.048142,0.051352,0.056171,0.053294,0.308756,0.287689,0.276102,0.261626,0.258940
+100000,0,30,0.010026,0.016153,0.016383,0.015963,0.014007,0.063247,0.055648,0.049010,0.045245,0.045174

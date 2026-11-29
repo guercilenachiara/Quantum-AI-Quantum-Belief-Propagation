@@ -18,6 +18,28 @@ MU_U, VAR_U = 4.0, 0.01  # driving force
 VAR_Y = 2.0              # observation noise
 
 
+class FilterFailure(RuntimeError):
+    """A finite-shot step kept too few shots to estimate the posterior (mean and variance)."""
+
+
+def simulate_car(steps, rng, outliers=None, m0=M0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y):
+    """Simulate the paper's car: x_t = x_{t-1} + u_t, y_t = x_t + noise.
+
+    The start x_0 = m0 is the mean of the prior. `outliers` maps a step t (1-based) to an extra
+    offset added to y_t (a sensor glitch). Returns (true positions, observations), arrays of
+    length `steps`.
+    """
+    outliers = outliers or {}
+    xs, ys = [], []
+    x = m0
+    for t in range(1, steps + 1):
+        x = x + rng.normal(mu_u, np.sqrt(var_u))
+        y = x + rng.normal(0.0, np.sqrt(var_y)) + outliers.get(t, 0.0)
+        xs.append(x)
+        ys.append(y)
+    return np.array(xs), np.array(ys)
+
+
 def kalman_closed(ys, m0=M0, v0=V0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y):
     """Closed-form Kalman filter. Returns a list of (mean, variance) after each step."""
     m, v = m0, v0
@@ -85,9 +107,12 @@ def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
     n_kept = None
     if shots is not None:
         p_post, n_kept = sample_node(p_post, shots, rng, p_succ)
-        if p_post is None:
-            raise RuntimeError("no shot kept in the equality node; increase shots")
+        if n_kept < 2:
+            raise FilterFailure(f"{n_kept} shot(s) kept in the equality node: no estimate of the "
+                                "variance; increase shots")
     m_post, v_post = decode(p_post, *g_upd)
+    if v_post <= 0:
+        raise FilterFailure("all kept shots fell on one grid point: zero variance; increase shots")
 
     return {
         "prediction": (m_pred, v_pred),
