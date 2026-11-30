@@ -4,3 +4,6 @@ scipy
 matplotlib
 jupyter
 pytest
+qiskit>=2.0
+qiskit-ibm-runtime>=0.40
+qiskit-aer

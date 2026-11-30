@@ -1,0 +1,37 @@
+case,budget,estimator,rms,failed
+starter example,1000,post-selection,0.09389544990870129,0.0
+starter example,1000,amplified,0.05531616659641406,0.0
+starter example,1000,histogram product,0.026066037790425673,0.0
+starter example,1000,gaussian plug-in,0.02282891275546263,0.0
+starter example,10000,post-selection,0.02969156693753,0.0
+starter example,10000,amplified,0.016955537689980028,0.0
+starter example,10000,histogram product,0.00787616292658476,0.0
+starter example,10000,gaussian plug-in,0.006767734436457956,0.0
+starter example,100000,post-selection,0.009874278618622041,0.0
+starter example,100000,amplified,0.005308357736863565,0.0
+starter example,100000,histogram product,0.00266413917782877,0.0
+starter example,100000,gaussian plug-in,0.0023365648327639526,0.0
+"Kalman, normal step",1000,post-selection,0.0913897947547787,0.0
+"Kalman, normal step",1000,amplified,0.056669253601470605,0.0
+"Kalman, normal step",1000,histogram product,0.028723769915619184,0.0
+"Kalman, normal step",1000,gaussian plug-in,0.022907150924212288,0.0
+"Kalman, normal step",10000,post-selection,0.027803916189537755,0.0
+"Kalman, normal step",10000,amplified,0.01661890374567872,0.0
+"Kalman, normal step",10000,histogram product,0.009136719497849739,0.0
+"Kalman, normal step",10000,gaussian plug-in,0.006790095764908247,0.0
+"Kalman, normal step",100000,post-selection,0.009058162058636741,0.0
+"Kalman, normal step",100000,amplified,0.005463938087772995,0.0
+"Kalman, normal step",100000,histogram product,0.0026962572008235944,0.0
+"Kalman, normal step",100000,gaussian plug-in,0.0021927112686547716,0.0
+"Kalman, outlier step",1000,post-selection,0.44540812655187073,0.6866666666666666
+"Kalman, outlier step",1000,amplified,0.13572250900846916,0.0
+"Kalman, outlier step",1000,histogram product,0.2593514956963845,0.0
+"Kalman, outlier step",1000,gaussian plug-in,0.03140475581840317,0.0
+"Kalman, outlier step",10000,post-selection,0.24244234033688197,0.02
+"Kalman, outlier step",10000,amplified,0.04674905241093002,0.0
+"Kalman, outlier step",10000,histogram product,0.06191016188959225,0.0
+"Kalman, outlier step",10000,gaussian plug-in,0.011180041447999596,0.0
+"Kalman, outlier step",100000,post-selection,0.07338915389323894,0.0
+"Kalman, outlier step",100000,amplified,0.013427058258580087,0.0
+"Kalman, outlier step",100000,histogram product,0.019730795832746173,0.0
+"Kalman, outlier step",100000,gaussian plug-in,0.003430449329068038,0.0

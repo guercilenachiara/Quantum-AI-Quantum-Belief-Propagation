@@ -490,3 +490,107 @@ def test_fully_quantum_filter_matches_closed_form():
     for (m, v), y, p in zip(prior, ys, out["p_step"]):       # p_step is conditional on the steps before
         s2 = v + VAR_U + VAR_Y
         assert abs(p - np.sqrt(VAR_Y / s2) * np.exp(-(m + MU_U - y) ** 2 / (2 * s2))) < 1e-3
+
+
+# ---------------------------------------------------------------- Fisher information (extension)
+
+from qbp.fisher import (classical_fisher, equality_outcomes, full_measurement_outcomes,  # noqa: E402
+                        histogram_product_mean, message_state, phase_message_state,
+                        posterior_mean_rms, quantum_fisher)
+
+
+def test_fisher_of_a_gaussian_message():
+    """Mean: F = 1/v; variance: F = 1/(2 v^2), from the probabilities of a fine grid."""
+    m, v = 0.3, 0.7
+    grid = grid_around(m, v, 8, width=6.0)
+    assert np.isclose(classical_fisher(lambda t: gaussian_probs(t, v, *grid), m), 1 / v, rtol=1e-4)
+    assert np.isclose(classical_fisher(lambda t: gaussian_probs(m, t, *grid), v), 1 / (2 * v**2), rtol=1e-4)
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+def test_basis_measurement_reaches_the_quantum_fisher_information(encoding):
+    """Real amplitudes: F_C of the computational basis equals F_Q of the loaded state."""
+    m, v = 1.0, 0.5
+    grid = grid_around(m, v, 5, width=5.0)
+    state = lambda t: message_state(t, v, grid, encoding)
+    f_q = quantum_fisher(state, m)
+    f_c = classical_fisher(lambda t: np.abs(state(t)) ** 2, m)
+    assert np.isclose(f_q, f_c, rtol=1e-5) and np.isclose(f_q, 1 / v, rtol=1e-3)
+
+
+def test_phase_encoding_is_invisible_to_the_basis_measurement():
+    grid = grid_around(0.0, 1.0, 5, width=5.0)
+    p = gaussian_probs(0.0, 1.0, *grid)
+    state = lambda t: phase_message_state(t, p, grid)
+    assert np.isclose(quantum_fisher(state, 0.2), 4 * decode(p, *grid)[1], rtol=1e-6)
+    assert classical_fisher(lambda t: np.abs(state(t)) ** 2, 0.2) < 1e-12
+
+
+def test_equality_outcomes_sum_to_one_and_match_the_node():
+    grid, px, py = _equality_setup()
+    for k in (0, 2):
+        out = equality_outcomes(px, py, k)
+        assert np.isclose(out.sum(), 1.0)
+    pz, p_succ = equality_node(px, py, grid)
+    out = equality_outcomes(px, py, 0)
+    assert np.isclose(out[-1], 1 - p_succ) and np.allclose(out[:-1] / p_succ, pz)
+    assert np.isclose(full_measurement_outcomes(px, py).sum(), 1.0)
+
+
+def test_histogram_product_mean_is_exact_with_exact_histograms():
+    grid, px, py = _equality_setup()
+    pz, _ = equality_node(px, py, grid)
+    assert np.isclose(histogram_product_mean(px, py, grid), decode(pz, *grid)[0])
+
+
+def test_posterior_mean_rms_reaches_the_expected_error():
+    """Post-selection: RMS about sqrt(v_post / (budget p_succ))."""
+    grid, px, py = _equality_setup()
+    pz, p_succ = equality_node(px, py, grid)
+    v_post = decode(pz, *grid)[1]
+    res = posterior_mean_rms(px, py, grid, 20_000, 300, np.random.default_rng(4))
+    expected = np.sqrt(v_post / (20_000 * p_succ))
+    assert 0.8 < res["post-selection"][0] / expected < 1.2
+    assert all(res[name][1] == 0 for name in ("post-selection", "amplified", "histogram product", "gaussian plug-in"))
+
+
+# ---------------------------------------------------------------- IBM hardware (extension)
+
+from qbp.hardware import counts_to_joint, equality_qiskit, mitigate_readout, noise_case  # noqa: E402
+
+
+@pytest.mark.parametrize("k, work", [(0, False), (1, True)])
+def test_qiskit_circuit_matches_the_node(k, work):
+    """The Qiskit version of the node, read with our bit order, gives the same distribution as qbp."""
+    from qiskit.quantum_info import Statevector
+
+    g, px, py = noise_case(9.7)
+    qc = equality_qiskit(px, py, 3, k, work)
+    probs = Statevector(qc.remove_final_measurements(inplace=False)).probabilities_dict()
+    q = qc.num_qubits
+    # keep only the 6 data qubits (Qiskit strings: last qubit first) and use the bit order of counts
+    data = {}
+    for key, p in probs.items():
+        bits = key[::-1][:6][::-1]
+        data[bits] = data.get(bits, 0.0) + p
+    joint = counts_to_joint(data, 3)
+    out = equality_outcomes(px, py, k)
+    assert np.allclose(joint[:, 0], out[:-1], atol=1e-10)
+    if k == 0:
+        expected = np.zeros((8, 8))
+        for i in range(8):
+            for j in range(8):
+                expected[i, i ^ j] = px[i] * py[j]
+        assert np.allclose(joint, expected, atol=1e-10)
+    assert q == 6 + int(work)
+
+
+def test_readout_mitigation_inverts_known_errors():
+    rng = np.random.default_rng(8)
+    true = rng.random((8, 8)); true /= true.sum()
+    rates = [(0.01 * (w + 1), 0.02 * (w + 1)) for w in range(6)]
+    noisy = true.reshape((2,) * 6)
+    for w, (p10, p01) in enumerate(rates):
+        A = np.array([[1 - p10, p01], [p10, 1 - p01]])
+        noisy = np.moveaxis(np.tensordot(A, noisy, axes=(1, w)), 0, w)
+    assert np.allclose(mitigate_readout(noisy.reshape(8, 8), rates), true, atol=1e-12)
