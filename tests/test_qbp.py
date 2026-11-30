@@ -233,3 +233,64 @@ def test_rms_error_scales_like_inverse_sqrt_shots():
     rms_m, _, failed = rms_error(p, grid, ref, [1_000, 100_000], 200, np.random.default_rng(2))
     assert np.all(failed == 0)
     assert 7 < rms_m[0] / rms_m[1] < 13          # sqrt(100) = 10
+
+
+# ---------------------------------------------------------------- amplitude amplification
+
+from qbp.amplification import (amplified_equality_node, amplified_success,  # noqa: E402
+                               applications_per_kept_shot, optimal_iterations)
+
+
+def _equality_example():
+    lo, dl, _ = grid_around(1.5, 1.0, 6, width=5.0)
+    g = Grid(lo, dl, 6)
+    return gaussian_probs(1.0, 0.5, *g), gaussian_probs(2.0, 1.0, *g), g
+
+
+def test_amplified_success_matches_circuit():
+    px, py, g = _equality_example()
+    _, p_succ = equality_node(px, py, g)
+    for k in range(7):
+        out = amplified_equality_node(px, py, g, iterations=k)
+        assert abs(out["p_kept"] - amplified_success(p_succ, k)) < 1e-10
+
+
+def test_amplification_does_not_change_the_output():
+    px, py, g = _equality_example()
+    pz, _ = equality_node(px, py, g)
+    out = amplified_equality_node(px, py, g)
+    assert np.allclose(out["pz"], pz, atol=1e-12)
+    assert out["iterations"] == 4 and out["p_kept"] > 0.97
+
+
+@pytest.mark.parametrize("encoding", ["stateprep", "grover_rudolph"])
+def test_amplified_node_encodings_agree(encoding):
+    px, py, g = _equality_example()
+    fast = amplified_equality_node(px, py, g, iterations=2)
+    slow = amplified_equality_node(px, py, g, iterations=2, encoding=encoding)
+    assert np.allclose(fast["pz"], slow["pz"], atol=1e-10)
+    assert abs(fast["p_kept"] - slow["p_kept"]) < 1e-10
+
+
+def test_optimal_iterations_is_optimal():
+    for p in [0.3, 0.05, 1e-3, 4e-6]:
+        k = optimal_iterations(p)
+        best = max(range(k + 3), key=lambda j: amplified_success(p, j))
+        assert amplified_success(p, k) >= amplified_success(p, best) - 1e-12
+        assert amplified_success(p, k) > 1 - 4 * p          # close to 1 for small p
+
+
+def test_quadratic_saving():
+    p = 1e-4
+    assert abs(applications_per_kept_shot(p, 0) - 1e4) < 1e-6
+    assert abs(applications_per_kept_shot(p) - np.pi / (2 * np.sqrt(p))) / (np.pi / (2 * np.sqrt(p))) < 0.02
+
+
+def test_kalman_with_amplification_matches_closed_form():
+    ys = [5.8, 10.1, 18.0]                          # the last observation is an outlier
+    plain, amp = kalman_hybrid(ys), kalman_hybrid(ys, amplify=True)
+    for s_plain, s_amp, (m_ref, v_ref) in zip(plain, amp, kalman_closed(ys)):
+        m, v = s_amp["posterior"]
+        assert abs(m - m_ref) < 1e-6 and abs(v - v_ref) / v_ref < 1e-5
+        assert abs(s_amp["p_succ"] - s_plain["p_succ"]) < 1e-12
+        assert s_amp["p_kept"] > 0.9 and s_amp["iterations"] == optimal_iterations(s_plain["p_succ"])

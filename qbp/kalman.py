@@ -9,6 +9,7 @@ the encode / decode interface the paper uses between its spiking nodes.
 import numpy as np
 
 from .grid import Grid, addition_closed, decode, equality_closed, gaussian_probs, grid_around
+from .amplification import amplified_equality_node
 from .nodes import addition_node, equality_node
 from .shots import sample_node
 
@@ -75,7 +76,7 @@ def update_grid(m_pred, v_pred, y, var_y, n_qubits, width=5.0):
 
 
 def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
-                shots=None, rng=None, encoding="stateprep", points_per_sd=1.5):
+                shots=None, rng=None, encoding="stateprep", points_per_sd=1.5, amplify=False):
     """One filter step with the quantum nodes (decode / re-encode between them).
 
     1. Predict: addition node on x_{t-1} ~ N(m, v) and u ~ N(mu_u, var_u); decode.
@@ -85,6 +86,10 @@ def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
     With shots=None the decoding uses the exact output probabilities. With an integer, each node
     is read out with `shots` shots (only kept shots count for the equality node); `rng` is a
     numpy Generator.
+
+    With amplify=True the equality node uses amplitude amplification with the optimal number of
+    Grover iterations (qbp.amplification), so almost every shot of the update is kept. Its output
+    message is the same; only the fraction of kept shots and the circuit length change.
 
     Returns a dict with the prediction, the posterior, p_succ, the kept shots and the grids.
     """
@@ -103,10 +108,17 @@ def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
     g_upd = update_grid(m_pred, v_pred, y, var_y, n_update)
     p_prior = gaussian_probs(m_pred, v_pred, *g_upd)
     p_lik = gaussian_probs(y, var_y, *g_upd)
-    p_post, p_succ = equality_node(p_prior, p_lik, g_upd, encoding=encoding)
+    if amplify:
+        amp_encoding = "matrix" if encoding == "stateprep" else encoding   # same state, faster
+        amp = amplified_equality_node(p_prior, p_lik, g_upd, encoding=amp_encoding)
+        p_post, p_succ, p_kept = amp["pz"], amp["p_succ"], amp["p_kept"]
+        iterations = amp["iterations"]
+    else:
+        p_post, p_succ = equality_node(p_prior, p_lik, g_upd, encoding=encoding)
+        p_kept, iterations = p_succ, 0
     n_kept = None
     if shots is not None:
-        p_post, n_kept = sample_node(p_post, shots, rng, p_succ)
+        p_post, n_kept = sample_node(p_post, shots, rng, p_kept)
         if n_kept < 2:
             raise FilterFailure(f"{n_kept} shot(s) kept in the equality node: no estimate of the "
                                 "variance; increase shots")
@@ -117,7 +129,10 @@ def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
     return {
         "prediction": (m_pred, v_pred),
         "posterior": (m_post, v_post),
-        "p_succ": p_succ,
+        "p_succ": p_succ,             # fraction of kept shots of the plain equality node
+        "p_kept": p_kept,             # fraction actually kept (= p_succ without amplification)
+        "iterations": iterations,     # Grover iterations k (0 without amplification)
+        "u_calls": 2 * iterations + 1,  # applications of the equality circuit U per run
         "kept_shots": n_kept,
         "qubits": {"predict": gx.n + gu.n + max(gx.n, gu.n) + 1, "update": 2 * n_update},
         "grids": {"x": gx, "u": gu, "prediction": g_pred, "update": g_upd},
