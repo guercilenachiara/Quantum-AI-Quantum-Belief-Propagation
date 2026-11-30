@@ -32,6 +32,7 @@ the read-out, and extensions (fully quantum chain of nodes, amplitude amplificat
 │   ├── nodes.py            addition, scaling and equality nodes
 │   ├── amplification.py    amplitude amplification for the equality node
 │   ├── noise.py            hardware noise on the equality node
+│   ├── chain.py            fully quantum chain of nodes
 │   ├── kalman.py           closed-form, hybrid and fully quantum Kalman filters
 │   └── shots.py            finite-shot sampling and error analysis
 ├── demos/                  step 1: guided PennyLane demos
@@ -45,6 +46,7 @@ the read-out, and extensions (fully quantum chain of nodes, amplitude amplificat
 │   ├── 03_kalman.ipynb     Kalman filter
 │   ├── 04_shots.ipynb      shot analysis
 │   └── 05_extensions.ipynb extensions and final figures
+├── experiments/chain/      costs of the fully quantum chain (notebook 05, section 5)
 ├── experiments/noise/      scripts for the longer noise simulations (notebook 05, section 4.4)
 ├── tests/                  automatic checks (python -m pytest tests)
 ├── figures/                figures

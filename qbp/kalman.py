@@ -10,6 +10,7 @@ import numpy as np
 
 from .grid import Grid, addition_closed, decode, equality_closed, gaussian_probs, grid_around
 from .amplification import amplified_equality_node
+from .chain import Window, step_kraus
 from .nodes import addition_node, equality_node
 from .shots import sample_node
 
@@ -153,10 +154,39 @@ def kalman_hybrid(ys, m0=M0, v0=V0, **step_kwargs):
     return out
 
 
-def kalman_fully_quantum(ys, n_qubits):
-    """Quantum filter without decoding in between: nodes act directly on the
-    previous output register.
+def kalman_fully_quantum(ys, n_qubits=7, m0=M0, v0=V0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, points_per_sd=1.5,
+                         u_width=5.0):
+    """Quantum filter without decoding in between: the nodes act directly on the x register.
 
-    TODO (extension). Report the number of qubits and the overall success probability.
+    The x register (n_qubits) is updated in place. At every step the driving force is loaded in a small
+    register and added to x, the likelihood rotates one ancilla, and both are reset and used again, so the
+    number of qubits does not grow with the number of steps. The filter is exact on the grid: the only
+    classical information used is the observation.
+
+    Returns a dict: posterior (one (mean, variance) per step, read from the x register conditional on all the
+    ancillas so far), p_step, p_total (probability that all steps up to t are kept), qubits, trace_outside
+    (largest probability found on the outer eighth of the window: must be negligible).
     """
-    raise NotImplementedError
+    delta = np.sqrt(var_u) / points_per_sd
+    gx = Grid(m0 - 0.5 * delta * (2**n_qubits - 1), delta, n_qubits)
+    gu = centered_grid(mu_u, var_u, delta, u_width)
+    px, pu = gaussian_probs(m0, v0, *gx), gaussian_probs(mu_u, var_u, *gu)
+    rho = np.outer(np.sqrt(px), np.sqrt(px)).astype(complex)
+    window = Window(gx)
+    posterior, p_step, outside = [], [], 0.0
+    for y in ys:
+        window.advance(gu)
+        s = window.points
+        lik = np.exp(-((s - y) ** 2) / (2 * var_y))
+        K = step_kraus(pu, lik, n_qubits, gu.n)
+        rho = sum(k @ rho @ k.conj().T for k in K)
+        p = np.real(np.diagonal(rho)).copy()
+        p_step.append(float(p.sum()))
+        rho, p = rho / p.sum(), p / p.sum()
+        mean = float(np.sum(p * s))
+        posterior.append((mean, float(np.sum(p * (s - mean) ** 2))))
+        edge = 2**n_qubits / 16
+        rank = (np.arange(2**n_qubits) - window.offset) % 2**n_qubits
+        outside = max(outside, float(p[(rank < edge) | (rank >= 2**n_qubits - edge)].sum()))
+    return {"posterior": posterior, "p_step": p_step, "p_total": list(np.cumprod(p_step)),
+            "qubits": n_qubits + gu.n + 1, "trace_outside": outside}

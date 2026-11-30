@@ -422,3 +422,71 @@ def test_line_routing_keeps_the_state_and_only_couples_neighbours(work):
     assert all(abs(o.wires[0] - o.wires[1]) == 1 for o in routed if o.name == "CNOT")
     back = noisy_probs(routed, q, 0.0).reshape((2,) * q).transpose(pos).reshape(-1)
     assert np.allclose(back, noisy_probs(ops, q, 0.0), atol=1e-10)
+
+
+# ---------------------------------------------------------------- fully quantum chain
+
+from qbp.chain import Window, ancilla_equality_node, chain_step, in_place_adder, likelihood_rotation, step_kraus  # noqa: E402
+from qbp.kalman import M0, MU_U, V0, VAR_U, VAR_Y, centered_grid, kalman_closed, kalman_fully_quantum, simulate_car  # noqa: E402
+
+
+@pytest.mark.parametrize("method", ["ancilla", "register"])
+def test_chain_step_is_exact_although_the_output_is_entangled(method):
+    d = 0.25
+    gx, gu = Grid(-1.0, d, 3), Grid(-0.5, d, 2)
+    px, pu = gaussian_probs(0.0, 0.2, *gx), gaussian_probs(0.0, 0.05, *gu)
+    out = chain_step(px, gx, pu, gu, 0.5, 0.3, method)
+    pred = np.zeros(16)
+    pred[:11] = np.convolve(px, pu)
+    lik = gaussian_probs(0.5, 0.3, *out["grid"])
+    assert np.allclose(out["pz"], pred * lik / np.sum(pred * lik), atol=1e-12)
+    scale = lik.max() if method == "ancilla" else 1.0
+    assert abs(out["p_succ"] - np.sum(pred * lik) / scale) < 1e-12
+    assert out["qubits"] == 3 + 2 + 4 + (1 if method == "ancilla" else 4)
+    assert out["entropy"] > 1.0
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+def test_ancilla_equality_node_equals_the_register_one(encoding):
+    px, py, g = _equality_example()
+    pz, p_reg = equality_node(px, py, g)
+    pa, p_anc = ancilla_equality_node(px, py, g, encoding)
+    assert np.allclose(pa, pz, atol=1e-10)
+    assert abs(p_anc - p_reg / py.max()) < 1e-10 and p_anc > 10 * p_reg
+
+
+def test_reusing_qubits_equals_the_coherent_circuit():
+    ys, n, d = [5.8, 10.1], 5, 0.2
+    gx, gu = Grid(1 - 0.5 * d * 31, d, n), centered_grid(MU_U, VAR_U, d, 3.0)
+    px, pu = gaussian_probs(M0, V0, *gx), gaussian_probs(MU_U, VAR_U, *gu)
+    w, liks, xw = Window(gx), [], list(range(n))
+    for y in ys:
+        w.advance(gu)
+        liks.append(np.exp(-((w.points - y) ** 2) / (2 * VAR_Y)))
+
+    @qml.qnode(qml.device("default.qubit", wires=n + 2 + 2 * gu.n))
+    def coherent():
+        qml.StatePrep(np.sqrt(px), wires=xw)
+        for t in range(2):
+            uw = list(range(n + 2 + t * gu.n, n + 2 + (t + 1) * gu.n))
+            qml.StatePrep(np.sqrt(pu), wires=uw)
+            in_place_adder(xw, uw)
+            likelihood_rotation(liks[t], xw, n + t)
+        return qml.probs(wires=xw + [n, n + 1])
+
+    rho = np.outer(np.sqrt(px), np.sqrt(px))
+    for lik in liks:
+        rho = sum(k @ rho @ k.conj().T for k in step_kraus(pu, lik, n, gu.n))
+    assert np.allclose(coherent().reshape(2**n, 4)[:, 3], np.real(np.diagonal(rho)), atol=1e-12)
+
+
+def test_fully_quantum_filter_matches_closed_form():
+    ys = simulate_car(3, np.random.default_rng(1))[1]
+    out = kalman_fully_quantum(ys)
+    assert np.allclose(out["posterior"], kalman_closed(ys), atol=1e-5)
+    assert out["qubits"] == 12 and out["trace_outside"] < 1e-5
+    assert np.allclose(out["p_total"], np.cumprod(out["p_step"]))
+    prior = [(M0, V0)] + kalman_closed(ys)[:-1]
+    for (m, v), y, p in zip(prior, ys, out["p_step"]):       # p_step is conditional on the steps before
+        s2 = v + VAR_U + VAR_Y
+        assert abs(p - np.sqrt(VAR_Y / s2) * np.exp(-(m + MU_U - y) ** 2 / (2 * s2))) < 1e-3

@@ -1,0 +1,11 @@
+step,update,p_succ,k,cnot_per_run,p_kept,cnot_per_kept_shot
+5,register,0.057209,0,130,0.057209,2272.4
+5,register + amplification,0.057209,3,5422,0.985698,5500.7
+5,register + amplification + work qubit,0.057209,3,1342,0.985698,1361.5
+5,ancilla,0.905294,0,126,0.905294,139.2
+5,ancilla + amplification + work qubit,0.905294,0,126,0.905294,139.2
+6,register,0.000430,0,130,0.000430,302230.8
+6,register + amplification,0.000430,37,65398,0.999769,65413.1
+6,register + amplification + work qubit,0.000430,37,15078,0.999769,15081.5
+6,ancilla,0.006790,0,126,0.006790,18555.5
+6,ancilla + amplification + work qubit,0.006790,9,2826,0.999989,2826.0
