@@ -294,3 +294,131 @@ def test_kalman_with_amplification_matches_closed_form():
         assert abs(m - m_ref) < 1e-6 and abs(v - v_ref) / v_ref < 1e-5
         assert abs(s_amp["p_succ"] - s_plain["p_succ"]) < 1e-12
         assert s_amp["p_kept"] > 0.9 and s_amp["iterations"] == optimal_iterations(s_plain["p_succ"])
+
+
+# ---------------------------------------------------------------- hardware noise
+
+from itertools import product  # noqa: E402
+
+from qbp.amplification import grover_angle  # noqa: E402
+from qbp.noise import count_cnot, equality_gates, noisy_equality_node, noisy_probs  # noqa: E402
+
+
+def _noise_example(y=5.8, n=3):
+    g = grid_around(0.5 * (5.0 + y), 2.0, n, width=2.5)
+    return gaussian_probs(5.0, 0.51, *g), gaussian_probs(y, 2.0, *g), g
+
+
+@pytest.mark.parametrize("k", [0, 1, 3])
+@pytest.mark.parametrize("work", [False, True])
+def test_noisy_node_without_noise_is_exact(k, work):
+    px, py, g = _noise_example()
+    out = noisy_equality_node(px, py, g, 0.0, k, work)
+    p_succ = np.sum(px * py)
+    assert out["tv"] < 1e-9
+    assert abs(out["p_kept"] - np.sin((2 * k + 1) * grover_angle(p_succ)) ** 2) < 1e-9
+
+
+@pytest.mark.parametrize("k, work", [(0, False), (1, False), (1, True)])
+def test_noise_matches_default_mixed(k, work):
+    px, py, g = _noise_example()
+    ops, q = equality_gates(px, py, g.n, k, work)
+    p2 = 0.02
+    paulis = [np.eye(2)] + [qml.matrix(P(0)) for P in (qml.PauliX, qml.PauliY, qml.PauliZ)]
+    kraus = [np.sqrt(1 - p2 if (i, j) == (0, 0) else p2 / 15) * np.kron(paulis[i], paulis[j])
+             for i, j in product(range(4), repeat=2)]
+
+    @qml.qnode(qml.device("default.mixed", wires=q))
+    def circuit():
+        for op in ops:
+            qml.apply(op)
+            if op.name == "CNOT":
+                qml.QubitChannel(kraus, wires=op.wires)
+        return qml.probs(wires=range(q))
+
+    assert np.allclose(circuit(), noisy_probs(ops, q, p2), atol=1e-12)
+
+
+def test_full_depolarization_gives_uniform_output():
+    px, py, g = _noise_example()
+    out = noisy_equality_node(px, py, g, 15 / 16)
+    assert np.allclose((out["mean"], out["var"]), decode(np.ones(8) / 8, *g))
+    ideal = px * py / np.sum(px * py)
+    assert abs(out["tv"] - np.sum(np.maximum(1 / 8 - ideal, 0))) < 1e-12      # tv counts the excess once
+    assert np.allclose(out["pz"], 1 / 8) and abs(out["p_kept"] - 1 / 8) < 1e-12
+
+
+def test_work_qubit_shortens_the_circuit():
+    px, py, g = _noise_example()
+    assert count_cnot(equality_gates(px, py, g.n, 1, True)[0]) < count_cnot(equality_gates(px, py, g.n, 1)[0])
+
+
+@pytest.mark.parametrize("k, expected", [(0, 130), (1, 1894), (4, 7186)])
+def test_noise_circuit_has_the_cnot_count_of_the_amplified_node(k, expected):
+    """Without a work qubit the noisy circuit must be the one counted in notebooks/05, section 3.3."""
+    g = grid_around(0.0, 1.0, 6)
+    px, py = gaussian_probs(-0.5, 1.0, *g), gaussian_probs(0.5, 1.0, *g)
+    assert count_cnot(equality_gates(px, py, 6, k)[0]) == expected
+
+
+# ---------------------------------------------------------------- realistic noise (experiments/noise)
+
+import os  # noqa: E402
+import sys  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "experiments", "noise"))
+import realistic  # noqa: E402
+
+
+@pytest.mark.parametrize("k, work", [(0, False), (1, False), (1, True)])
+@pytest.mark.parametrize("kw", [dict(), dict(T1=20.0, T2=30.0, xi=0.1, burst=0.005, ro=0.02)])
+def test_realistic_noise_matches_default_mixed(k, work, kw):
+    px, py, g = _noise_example()
+    ops, q = equality_gates(px, py, g.n, k, work)
+    p2, X = 0.005, qml.matrix(qml.PauliX(0))
+    paulis = [np.eye(2), X, qml.matrix(qml.PauliY(0)), qml.matrix(qml.PauliZ(0))]
+    kraus = [np.sqrt(1 - p2 if (i, j) == (0, 0) else p2 / 15) * np.kron(paulis[i], paulis[j])
+             for i, j in product(range(4), repeat=2)]
+    ro, burst, xi = kw.get("ro", 0), kw.get("burst", 0), kw.get("xi", 0)
+    flip = np.array([[1.0]])
+    for _ in range(q):
+        flip = np.kron(flip, X)
+    burst_kraus = [np.sqrt(1 - burst) * np.eye(2**q), np.sqrt(burst) * flip]
+
+    @qml.qnode(qml.device("default.mixed", wires=q))
+    def circuit():
+        for layer in realistic.layers(ops, q):
+            two = any(o.name == "CNOT" for o in layer)
+            for o in layer:
+                qml.apply(o)
+                if o.name != "CNOT":
+                    continue
+                qml.QubitChannel(kraus, wires=o.wires)
+                if xi:
+                    for s in o.wires:
+                        for nb in (s - 1, s + 1):
+                            if 0 <= nb < q and nb not in o.wires:
+                                qml.IsingZZ(xi, wires=[s, nb])
+                if burst:
+                    qml.QubitChannel(burst_kraus, wires=range(q))
+            if "T1" in kw:
+                dt = 0.1 if two else 0.02
+                for w in range(q):
+                    qml.AmplitudeDamping(1 - np.exp(-dt / kw["T1"]), wires=w)
+                    qml.PhaseDamping(1 - np.exp(-2 * dt * (1 / kw["T2"] - 1 / (2 * kw["T1"]))), wires=w)
+        for w in range(2 * g.n):
+            qml.BitFlip(ro, wires=w)
+        return qml.probs(wires=range(q))
+
+    ref = circuit().reshape(8, 8, -1).sum(2)
+    assert np.allclose(realistic.sim(ops, q, g.n, p2, **kw), ref, atol=1e-12)
+
+
+@pytest.mark.parametrize("work", [False, True])
+def test_line_routing_keeps_the_state_and_only_couples_neighbours(work):
+    px, py, g = _noise_example()
+    ops, q = equality_gates(px, py, g.n, 1, work)
+    routed, pos = realistic.line(ops, q)
+    assert all(abs(o.wires[0] - o.wires[1]) == 1 for o in routed if o.name == "CNOT")
+    back = noisy_probs(routed, q, 0.0).reshape((2,) * q).transpose(pos).reshape(-1)
+    assert np.allclose(back, noisy_probs(ops, q, 0.0), atol=1e-10)

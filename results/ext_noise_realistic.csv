@@ -1,0 +1,55 @@
+case,model,scheme,k,cnot,p_kept,mean_error,var_ratio,tv
+normal,"CNOT 1e-3",plain,0,15,0.223529,0.001276,1.031313,0.002203
+normal,"CNOT 1e-3, read-out 1%",plain,0,15,0.219270,0.004455,1.521308,0.029622
+normal,"CNOT 1e-3, burst 1e-4",plain,0,15,0.223472,0.001838,1.032019,0.002201
+normal,"CNOT 1e-3, ZZ 0.02",plain,0,15,0.223493,0.001319,1.031167,0.002162
+normal,"CNOT 1e-3, T1=T2=200us",plain,0,15,0.222398,-0.004424,1.063835,0.005691
+normal,"CNOT 1e-3, T1=100 T2=80, read-out 1%",plain,0,15,0.216983,-0.007268,1.588182,0.036938
+normal,"CNOT 1e-4, T1=T2=200us",plain,0,15,0.223699,-0.005520,1.035269,0.003689
+normal,"CNOT 1e-3; line connectivity",plain,0,54,0.220306,0.007753,1.162514,0.009504
+normal,"CNOT 1e-4; line connectivity",plain,0,54,0.224518,0.000776,1.016080,0.000941
+normal,"CNOT 1e-3",amplified,1,155,0.875062,0.002064,1.066827,0.005356
+normal,"CNOT 1e-3, read-out 1%",amplified,1,155,0.849616,0.006806,1.549588,0.031119
+normal,"CNOT 1e-3, burst 1e-4",amplified,1,155,0.864990,0.003558,1.112921,0.006973
+normal,"CNOT 1e-3, ZZ 0.02",amplified,1,155,0.620514,0.015160,1.112265,0.013286
+normal,"CNOT 1e-3, T1=T2=200us",amplified,1,155,0.647423,0.000629,1.331633,0.030966
+normal,"CNOT 1e-3, T1=100 T2=80, read-out 1%",amplified,1,155,0.453898,0.002414,2.302389,0.092014
+normal,"CNOT 1e-4, T1=T2=200us",amplified,1,155,0.720098,-0.001516,1.224449,0.024654
+normal,"CNOT 1e-3; line connectivity",amplified,1,602,0.621888,0.013120,1.493717,0.030548
+normal,"CNOT 1e-4; line connectivity",amplified,1,602,0.945197,0.001001,1.034613,0.002177
+normal,"CNOT 1e-3",amplified+work,1,87,0.925088,0.001030,1.048672,0.002984
+normal,"CNOT 1e-3, read-out 1%",amplified+work,1,87,0.897949,0.005793,1.531076,0.028744
+normal,"CNOT 1e-3, burst 1e-4",amplified+work,1,87,0.919053,0.001908,1.061745,0.003588
+normal,"CNOT 1e-3, ZZ 0.02",amplified+work,1,87,0.870002,-0.006805,1.047730,0.007701
+normal,"CNOT 1e-3, T1=T2=200us",amplified+work,1,87,0.791181,-0.007793,1.161027,0.012869
+normal,"CNOT 1e-3, T1=100 T2=80, read-out 1%",amplified+work,1,87,0.637563,-0.014412,1.804171,0.052491
+normal,"CNOT 1e-4, T1=T2=200us",amplified+work,1,87,0.841156,-0.008490,1.105184,0.009375
+normal,"CNOT 1e-3; line connectivity",amplified+work,1,393,0.731150,0.007444,1.311224,0.018008
+normal,"CNOT 1e-4; line connectivity",amplified+work,1,393,0.961691,0.000614,1.025002,0.001443
+outlier,"CNOT 1e-3",plain,0,15,0.004744,0.257855,4.329687,0.183746
+outlier,"CNOT 1e-3, read-out 1%",plain,0,15,0.007587,-0.129743,4.124262,0.315700
+outlier,"CNOT 1e-3, burst 1e-4",plain,0,15,0.004804,0.304750,4.686210,0.193137
+outlier,"CNOT 1e-3, ZZ 0.02",plain,0,15,0.004740,0.258879,4.331207,0.183239
+outlier,"CNOT 1e-3, T1=T2=200us",plain,0,15,0.005883,0.025053,4.221049,0.265737
+outlier,"CNOT 1e-3, T1=100 T2=80, read-out 1%",plain,0,15,0.009815,-0.307655,3.772693,0.382553
+outlier,"CNOT 1e-4, T1=T2=200us",plain,0,15,0.004799,-0.197789,1.765241,0.163582
+outlier,"CNOT 1e-3; line connectivity",plain,0,54,0.008158,0.726958,8.847557,0.410711
+outlier,"CNOT 1e-4; line connectivity",plain,0,54,0.004001,0.150085,2.839289,0.085333
+outlier,"CNOT 1e-3",amplified,13,1835,0.291052,0.258144,4.164447,0.144721
+outlier,"CNOT 1e-3, read-out 1%",amplified,13,1835,0.285550,0.283678,4.591665,0.160384
+outlier,"CNOT 1e-3, burst 1e-4",amplified,13,1835,0.263392,0.422902,5.552119,0.190914
+outlier,"CNOT 1e-3, ZZ 0.02",amplified,13,1835,0.095602,0.782389,9.059109,0.455608
+outlier,"CNOT 1e-3, T1=T2=200us",amplified,13,1835,0.120601,1.228000,15.113388,0.647785
+outlier,"CNOT 1e-3, T1=100 T2=80, read-out 1%",amplified,13,1835,0.101288,1.680669,17.501579,0.744701
+outlier,"CNOT 1e-4, T1=T2=200us",amplified,13,1835,0.129664,0.921876,13.771636,0.584385
+outlier,"CNOT 1e-3; line connectivity",amplified,13,7178,0.126841,1.322121,12.883884,0.587460
+outlier,"CNOT 1e-4; line connectivity",amplified,13,7178,0.584275,0.083455,2.018374,0.043899
+outlier,"CNOT 1e-3",amplified+work,13,951,0.498817,0.103356,2.215400,0.055788
+outlier,"CNOT 1e-3, read-out 1%",amplified+work,13,951,0.486341,0.131318,2.691885,0.071995
+outlier,"CNOT 1e-3, burst 1e-4",amplified+work,13,951,0.466362,0.150135,2.703312,0.074917
+outlier,"CNOT 1e-3, ZZ 0.02",amplified+work,13,951,0.103118,0.522558,7.504208,0.407759
+outlier,"CNOT 1e-3, T1=T2=200us",amplified+work,13,951,0.181438,0.227257,7.414560,0.358587
+outlier,"CNOT 1e-3, T1=100 T2=80, read-out 1%",amplified+work,13,951,0.140034,0.060594,11.096887,0.573943
+outlier,"CNOT 1e-4, T1=T2=200us",amplified+work,13,951,0.240076,0.037791,4.846818,0.249727
+outlier,"CNOT 1e-3; line connectivity",amplified+work,13,4065,0.152374,1.031343,10.630225,0.456163
+outlier,"CNOT 1e-4; line connectivity",amplified+work,13,4065,0.735361,0.044185,1.533449,0.022466
