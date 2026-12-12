@@ -1,0 +1,65 @@
+% ---------------------------------------------------------------
+% Section 1: Problem description
+% ---------------------------------------------------------------
+
+\paragraph{Gaussian belief propagation.}
+Many inference problems, from tracking to regression, can be written as a factor graph and solved by passing messages
+between its nodes. In Gaussian belief propagation every message is a Gaussian belief $\N(m, v)$ about one variable, and
+it is updated locally at three kinds of node:
+\begin{align}
+  \text{equality } (z = x = y):\quad & \frac{1}{v_z} = \frac{1}{v_x} + \frac{1}{v_y}, \qquad
+  m_z = v_z\Bigl(\frac{m_x}{v_x} + \frac{m_y}{v_y}\Bigr), \label{eq:rule-eq}\\
+  \text{addition } (z = x + y):\quad & m_z = m_x + m_y, \qquad v_z = v_x + v_y, \label{eq:rule-add}\\
+  \text{scaling } (z = a\,y):\quad & m_z = a\,m_y, \qquad v_z = a^2 v_y . \label{eq:rule-scale}
+\end{align}
+The equality node combines two independent beliefs about the same variable (precisions add, means are
+precision-weighted); the addition node gives the distribution of a sum of independent variables; the scaling node
+multiplies a variable by a known constant. A Kalman filter is a chain of these nodes: each step predicts the next state
+with an addition node and corrects it with an observation through an equality node. The closed forms
+\cref{eq:rule-eq,eq:rule-add,eq:rule-scale} are the reference for everything in this report.
+
+\paragraph{The spiking-network model.}
+\citet{adamiat2025} implement these nodes with networks of spiking neurons. A message is encoded in the firing rates of
+neurons placed on a grid of values, the nodes are small networks, and the mean and variance are decoded from the spike
+counts. They test the nodes on a Kalman filter that tracks a moving car and on Bayesian linear regression. The model is
+a natural starting point for a quantum version, because a firing-rate pattern on a grid is a probability distribution,
+and so is the outcome distribution of a quantum register (\cref{tab:translation}).
+
+\begin{table}[h]
+\centering
+\caption{From the spiking network of \citet{adamiat2025} to quantum circuits. The first four rows come from the starter
+notebook; the last two are our work.}
+\label{tab:translation}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Paper (spiking network) & Quantum version \\
+\midrule
+neurons at grid points $s_i$ & basis states $\ket{i}$ of an $n$-qubit register ($2^n$ grid points) \\
+firing rates & measurement probabilities $p_i$ (amplitudes $\sqrt{p_i}$) \\
+decoding to mean and variance & mean and variance of the measured distribution \\
+addition node & adder $\ket{i}\ket{j}\ket{0} \mapsto \ket{i}\ket{j}\ket{i+j}$ (we use a QFT adder) \\
+scaling node & relabelling of the grid, no gates \\
+equality node & CNOT comparison and post-selection on agreement \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The question, and why it matters.}
+We ask whether Gaussian belief propagation can be written as quantum circuits, and at what cost. Addition and scaling
+translate directly. The equality node does not: its output is a normalised \emph{product} of two distributions, while a
+circuit acts linearly on amplitudes. How this product is obtained, and what it costs, decides whether the quantum version
+is of any use. Probabilistic inference is a common target for quantum algorithms~\cite{low2014}; an example with a
+closed-form answer for every node shows clearly what a quantum version gains and what it does not.
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item A design of the equality node with $n$ CNOTs and post-selection, with its success probability in closed form,
+  $\psucc \approx \Delta\cdot\text{evidence}$ (\cref{sec:nodes}).
+  \item All three nodes and the Kalman filter, validated against the closed form, with explicit gate counts
+  (\cref{sec:res-nodes,sec:res-kalman}).
+  \item A shot analysis from $10^2$ to $10^5$ shots that explains the cost of each node (\cref{sec:res-shots}).
+  \item Six extensions that follow the cost of the equality node from an outlier in a ten-step filter, through amplitude
+  amplification and simulated noise, to a real IBM processor, plus the Fisher information of the read-out and a fully
+  quantum chain (\cref{sec:res-thread,sec:res-fisher}). Negative results are reported as such.
+\end{itemize}

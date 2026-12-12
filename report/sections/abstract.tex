@@ -1,0 +1,10 @@
+We translate the spiking-network implementation of Gaussian belief propagation by Adamiat, Kouw and de Vries into
+quantum circuits. A message on $2^n$ grid points is the amplitude encoding of an $n$-qubit register, loaded with
+Grover-Rudolph; the addition node is a QFT adder, the scaling node a relabelling of the grid, and the equality node,
+our main design, a layer of $n$ CNOTs followed by post-selection. All nodes are exact on the grid, and one step of the
+car-tracking Kalman filter matches the closed form to $10^{-8}$. Read-out errors scale as $1/\sqrt{S}$, but the
+equality node keeps only a fraction $\psucc \approx \Delta\cdot\text{evidence}$ of the shots: 1 in 20 at a normal
+step, 1 in 2{,}300 at an outlier. Amplitude amplification removes this bottleneck in simulation (31 times less work per
+kept shot) at the price of circuits up to 116 times deeper. With noise, and on the IBM processor \texttt{ibm\_kingston},
+the node works for normal observations but fails at the outlier. We find no quantum advantage: a classical method that uses
+the same circuit runs is more accurate.

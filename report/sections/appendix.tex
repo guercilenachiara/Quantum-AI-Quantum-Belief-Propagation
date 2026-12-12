@@ -1,0 +1,222 @@
+% ---------------------------------------------------------------
+% Appendix
+% ---------------------------------------------------------------
+
+\section{Derivations}\label{app:derivations}
+
+\subsection{The equality node, step by step}\label{app:equality}
+Let $U_x\ket{0}^{\otimes n} = \sum_i\sqrt{p_x(i)}\ket{i}$ and $U_y\ket{0}^{\otimes n} = \sum_j\sqrt{p_y(j)}\ket{j}$ be the
+Grover-Rudolph circuits.
+
+\emph{Load.} The joint state is the product state
+\begin{equation}
+  \ket{\Psi_0} = (U_x \otimes U_y)\ket{0}^{\otimes 2n} = \sum_{i,j}\sqrt{p_x(i)\,p_y(j)}\;\ket{i}_X\ket{j}_Y .
+\end{equation}
+\emph{Compare.} A CNOT from qubit $\ell$ of $X$ to qubit $\ell$ of $Y$ replaces $j_\ell$ by $j_\ell \oplus i_\ell$. The $n$ CNOTs
+act on disjoint pairs, so they commute (depth 1), and together $\ket{i}\ket{j} \mapsto \ket{i}\ket{i\oplus j}$. By linearity
+\begin{equation}
+  \ket{\Psi_1} = \sum_{i,j}\sqrt{p_x(i)\,p_y(j)}\;\ket{i}_X\ket{i\oplus j}_Y .
+\end{equation}
+Since $i \oplus j = 0$ exactly when $i_\ell = j_\ell$ for every bit, $Y$ reads 0 exactly on the terms with $j = i$.
+
+\emph{Post-select.} With $\Pi_0 = I_X \otimes \ket{0}\!\bra{0}_Y$,
+\begin{equation}
+  \Pi_0\ket{\Psi_1} = \sum_i\sqrt{p_x(i)\,p_y(i)}\;\ket{i}_X\ket{0}_Y, \qquad
+  \psucc = \lVert\Pi_0\ket{\Psi_1}\rVert^2 = \sum_i p_x(i)\,p_y(i),
+\end{equation}
+and after a kept shot $X$ is in $\ket{\Psi_{\mathrm{kept}}} = \psucc^{-1/2}\sum_i\sqrt{p_x(i)p_y(i)}\,\ket{i}$, the amplitude
+encoding of $p_z$.
+
+\emph{Read out.} By the Born rule, $X$ returns $i$ with probability $p_x(i)p_y(i)/\psucc = p_z(i)$. Equivalently, the joint
+probability of ($X = i$, $Y = 0$) is $p_x(i)p_y(i)$, and conditioning on $Y = 0$ is Bayes' rule. The two registers are measured
+in the same shot; the measurements act on different qubits and commute.
+
+\subsection{Approximation of the success probability}\label{app:psucc}
+\emph{Normalisation.} $p_x(i) = \N(s_i; m_x, v_x)/Z_x$ with $Z_x = \sum_k \N(s_k; m_x, v_x)$. $\Delta Z_x$ is a Riemann sum of
+$\int\N\,ds = 1$; by the Poisson summation formula its relative error for an untruncated Gaussian is about
+$2e^{-2\pi^2 v_x/\Delta^2}$, below $10^{-8}$ for $\Delta \le \sqrt{v_x}$, plus the mass outside the grid. Hence
+$p_x(i) \approx \Delta\,\N(s_i; m_x, v_x)$, and
+\begin{equation}\label{eq:app-sum}
+  \psucc \approx \Delta^2 \sum_i \N(s_i; m_x, v_x)\,\N(s_i; m_y, v_y).
+\end{equation}
+\emph{Product of two Gaussians.} For every $s$,
+\begin{equation}\label{eq:app-product}
+  \N(s; m_x, v_x)\,\N(s; m_y, v_y) = \N(m_x - m_y;\ 0,\ v_x + v_y)\,\N(s; m_z, v_z),
+\end{equation}
+with $1/v_z = 1/v_x + 1/v_y$ and $m_z/v_z = m_x/v_x + m_y/v_y$.
+The prefactors agree because $v_z(v_x + v_y) = v_x v_y$. For the exponents, completing the square in $s$ gives
+\begin{equation}
+  \frac{(s-m_x)^2}{v_x} + \frac{(s-m_y)^2}{v_y} = \frac{(s-m_z)^2}{v_z} + R,\qquad
+  R = \frac{m_x^2}{v_x} + \frac{m_y^2}{v_y} - \frac{m_z^2}{v_z},
+\end{equation}
+and with $v_z = v_xv_y/(v_x+v_y)$, $m_z = (m_xv_y + m_yv_x)/(v_x+v_y)$,
+\begin{equation}
+  R = \frac{(m_x^2v_y + m_y^2v_x)(v_x+v_y) - (m_xv_y + m_yv_x)^2}{v_xv_y(v_x+v_y)} = \frac{(m_x - m_y)^2}{v_x+v_y},
+\end{equation}
+since the terms $m_x^2v_y^2$ and $m_y^2v_x^2$ cancel and $v_xv_y(m_x - m_y)^2$ remains. \Cref{eq:app-product} also
+reproduces the closed-form equality rule \cref{eq:rule-eq}.
+
+\emph{Sum over the grid.} Inserting \cref{eq:app-product} in \cref{eq:app-sum}, the remaining sum $\Delta\sum_i\N(s_i; m_z, v_z)$
+is close to 1 if $\Delta < \sqrt{v_z}$ and the grid covers the product, so $\psucc \approx \Delta\,\N(m_x - m_y; 0, v_x + v_y)$.
+For the Kalman update ($m_x = 5$, $v_x = 0.51$, $m_y = 5.8$, $v_y = 2$, $\Delta = 0.2245$) this gives 0.0498, the value
+computed from the circuit. \hfill$\square$
+
+\subsection{CNOT count of the adder in the filter}\label{app:adder}
+The adder of the prediction step has $n_x = 7$, $n_y = 4$, $n_z = 8$. A controlled phase from bit $i$ of a register of $r$ qubits
+to output bit $j$ has angle $2\pi\,2^{r-1-i}/2^{j+1}$ and is skipped when it is a multiple of $2\pi$, i.e.\ when
+$i < r - 1 - j$. This leaves $1+2+\dots+7+7 = 35$ phases from $x$ and $1+2+3+4\cdot5 = 26$ from $y$: 61 controlled phases,
+2 CNOTs each, 122 CNOTs. Each QFT on 8 qubits has 28 controlled phases (56 CNOTs) and 4 SWAPs (12 CNOTs), 68 in total. The adder
+needs $122 + 2\cdot 68 = 258$ CNOTs, which agrees with the count of PennyLane's decomposition.
+
+\subsection{Basis measurement and quantum Fisher information}\label{app:fisher-derivation}
+For a state with real amplitudes $\psi_i = \sqrt{p_i(\theta)}$, $\partial_\theta\psi_i = \partial_\theta p_i/(2\sqrt{p_i})$, so
+\begin{equation}
+  4\braket{\partial\psi|\partial\psi} = \sum_i\frac{(\partial_\theta p_i)^2}{p_i} = F_C, \qquad
+  \braket{\psi|\partial\psi} = \tfrac12\,\partial_\theta\sum_i p_i = 0,
+\end{equation}
+and $F_Q = 4(\braket{\partial\psi|\partial\psi} - |\braket{\psi|\partial\psi}|^2) = F_C$. All our messages and node outputs have
+real non-negative amplitudes.
+
+\section{Supplementary results}
+
+\subsection{Encoding}
+\begin{table}[h]
+\centering
+\caption{Encoding of $\N(0,1)$ (cost) and of $\N(1, 0.5)$ on a $\pm4\sigma$ grid (decoded variance). Gray-code circuit:
+$2^n-1$ $R_y$, $2^n-2$ CNOTs.}
+\label{tab:app-encoding}
+\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{CNOT per message} & & \multicolumn{2}{c}{decoded variance} \\
+\cmidrule(lr){2-4}\cmidrule(lr){6-7}
+$n$ & multi-ctrl. & Gray code & \texttt{StatePrep} & $\Delta$ & points & masses \\
+\midrule
+4 & 132 & 14 & 14 & 0.377 & 0.49984 & 0.51165 \\
+5 & 516 & 30 & 30 & 0.183 & 0.49969 & 0.50244 \\
+6 & 2{,}436 & 62 & 62 & 0.090 & 0.49958 & 0.50025 \\
+7 & 8{,}580 & 126 & 126 & 0.045 & 0.49953 & 0.49969 \\
+8 & 27{,}012 & 254 & 254 & 0.022 & 0.49950 & 0.49954 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ten steps of the filter}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/ext_kalman_10_steps.png}
+\caption{Ten steps of the Kalman filter with an outlier at step 6 (the sensor reads 4 units too far). \textbf{Left:}
+true position, observations, closed-form Kalman filter and quantum filter (mean $\pm 2$ standard deviations, exact
+read-out); the two filters coincide. \textbf{Right:} fraction of kept shots of the equality node at each step: 2.5--5.9\% at
+normal steps, $4.3\times10^{-4}$ at the outlier.}
+\label{fig:app-traj}
+\end{figure}
+
+\subsection{Noise beyond CNOT errors}\label{app:noise}
+\Cref{tab:app-noise} repeats the outlier update ($n = 3$, $k^* = 13$) with other noise sources. With $k^*$ iterations,
+decoherence, crosstalk and linear connectivity make amplification worse than plain post-selection; with fewer iterations and a
+work qubit it is better than plain in every model we tried. At $n = 6$ (Pauli trajectories; updates at steps 5 and 6 of the
+filter) the plain node at the outlier has a variance 5.2 times too large at $p_2 = 10^{-4}$ and 22 times at $10^{-3}$;
+amplification with a work qubit brings it to 1.45 ($k = 10$) at $10^{-4}$, but at $10^{-3}$ the best $k$ tried ($k = 2$) still
+gives 17. The noise parameters are our choice, not those of a device, and the best $k$ is chosen with the noiseless answer.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/ext_noise_outlier.png}
+\caption{Outlier update with CNOT noise, $n = 3$, $p_2 = 10^{-3}$. Left: TV distance from the noiseless posterior against
+the number of Grover iterations, without and with a work qubit (noiseless optimum $k^* = 13$). Right: kept-shot posteriors.}
+\label{fig:app-noise}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{TV distance from the noiseless posterior, outlier update, $n = 3$.}
+\label{tab:app-noise}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+noise model & plain & $k^*$ & best $k$ & $k^*$ + work & best $k$ + work \\
+\midrule
+CNOT $10^{-3}$ & 0.184 & 0.145 & 0.089 ($k=6$) & 0.056 & 0.044 ($k=8$) \\
+CNOT $10^{-3}$, read-out 1\% & 0.316 & 0.160 & 0.107 ($k=6$) & 0.072 & 0.061 ($k=8$) \\
+CNOT $10^{-3}$, ZZ crosstalk 0.02 & 0.183 & 0.456 & 0.183 ($k=0$) & 0.408 & 0.116 ($k=2$) \\
+CNOT $10^{-3}$, $T_1 = T_2 = 200\,\mu$s & 0.266 & 0.648 & 0.266 ($k=0$) & 0.359 & 0.181 ($k=4$) \\
+CNOT $10^{-3}$, linear connectivity & 0.411 & 0.587 & 0.375 ($k=2$) & 0.456 & 0.280 ($k=4$) \\
+CNOT $10^{-4}$, linear connectivity & 0.085 & 0.044 & 0.034 ($k=8$) & 0.022 & 0.019 ($k=10$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{IBM hardware}\label{app:ibm}
+\begin{table}[h]
+\centering
+\caption{Equality node on \texttt{ibm\_kingston}, 30 November 2026, 20{,}000 shots per circuit, read-out mitigated.
+Exact posterior on the grid: mean 5.161 (normal), 5.954 (outlier). Run 1: free layout; run 3: plain and amplified circuits
+forced on the same data qubits, work qubit chosen by its CZ error.}
+\label{tab:app-ibm}
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+run & circuit & CZ & kept & mean & var./ideal & TV \\
+\midrule
+1 & normal, plain (uses qubit 107) & 30 & 0.165 & 5.096 & 3.95 & 0.207 \\
+1 & normal, amplified $k=1$ & 187 & 0.566 & 5.121 & 1.43 & 0.037 \\
+1 & outlier, amplified $k = 1, 2, 4$ & 187--668 & 0.06--0.13 & 6.50--6.61 & 7.3--9.4 & 0.35--0.46 \\
+3 & normal, plain & 45 & 0.215 & 5.113 & 1.38 & 0.058 \\
+3 & normal, amplified $k=1$ & 200 & 0.519 & 5.098 & 1.63 & 0.058 \\
+3 & outlier, plain & 45 & 0.025 & 6.059 & 6.89 & 0.488 \\
+3 & outlier, amplified $k=1$ & 200 & 0.070 & 6.681 & 8.60 & 0.455 \\
+\bottomrule
+\end{tabular}
+\end{table}
+In run 1 the compiler placed the plain circuits on qubits 105--117 and the amplified ones on 122--144. The read-out calibration
+measured in the same job showed $P(0\,|\,1) = 0.29$ for qubit 107, against 1.3\% in the calibration published 11 minutes before;
+the plain circuits that used it had a TV about 4 times larger. Run 2 repeated the plain circuits on the good qubits (TV 0.054
+at the normal step, 0.51 at the outlier, consistent with run 3), but its amplified circuits used a poor work qubit (121) chosen
+by index and are discarded. Total QPU time: 125~s.
+
+\subsection{Fisher information and estimators}\label{app:fisher}
+\begin{table}[h]
+\centering
+\caption{RMS error of the posterior mean with the same budget of applications of $U$ (an amplified run counts $2k^*+1$),
+200 repetitions. Starter example and outlier update of the filter, 6 qubits per register.}
+\label{tab:app-estimators}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{starter example ($k^* = 4$)} & \multicolumn{3}{c}{outlier step ($k^* = 37$)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+estimator & $10^3$ & $10^4$ & $10^5$ & $10^3$ & $10^4$ & $10^5$ \\
+\midrule
+post-selection & 0.094 & 0.030 & 0.0099 & 0.445 (69\% fail) & 0.242 & 0.073 \\
+amplified & 0.055 & 0.017 & 0.0053 & 0.136 & 0.047 & 0.013 \\
+histogram product (both registers) & 0.026 & 0.0079 & 0.0027 & 0.259 & 0.062 & 0.020 \\
+Gaussian plug-in & 0.023 & 0.0068 & 0.0023 & 0.031 & 0.011 & 0.0034 \\
+\bottomrule
+\end{tabular}
+\end{table}
+For the mean and the variance of a loaded message $F_C = F_Q$ to four digits (2.0000 for $\N(1, 0.5)$); with the parameter in the
+phases instead, $F_Q$ is unchanged but $F_C = 0$. Fisher information is not accuracy: under noise, the Fisher information of the
+plain outlier node rises from 0.10 to 0.26 at $p_2 = 10^{-3}$ while its mean is off by 0.26, because the Cramér-Rao bound limits
+the spread around the noisy model and does not see bias.
+
+\subsection{Fully quantum chain}\label{app:chain}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/ext_chain.png}
+\caption{Fully quantum chain. \textbf{Left:} probability of keeping a run at each step (ancilla and register updates)
+and of surviving all steps so far (chain). \textbf{Centre:} RMS error of the mean at the last step against the CNOT budget,
+hybrid filter versus chain, after 5 and 10 steps. \textbf{Right:} TV distance of the outlier update ($n = 6$) against the
+CNOT error, ancilla versus register, without amplification and with the best $k$ tried.}
+\label{fig:app-chain}
+\end{figure}
+At equal CNOT budget, the chain beats the hybrid filter (ancilla update in both) before the outlier: after 5 steps the error of the
+mean is 0.023 against 0.052 with $2.6\times10^6$ CNOTs, because nothing accumulates. After the outlier it loses: after 10 steps
+0.081 against 0.046 with $5.2\times10^7$ CNOTs, because almost every run is rejected at step 6 and its earlier steps are lost with it.
+
+\subsection{Reproducibility}
+{\sloppy
+Code, notebooks, saved results and figures are in the repository
+\url{https://github.com/guercilenachiara/Quantum-AI-Quantum-Belief-Propagation}. PennyLane 0.45.1 for the circuits, Qiskit for the
+hardware runs; the 94 tests run with \texttt{pytest}, and the script \texttt{report/make\_figures.py} regenerates
+\cref{fig:psucc,fig:shots}.\par}

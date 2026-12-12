@@ -1,0 +1,213 @@
+% ---------------------------------------------------------------
+% Section 2: Methods
+% ---------------------------------------------------------------
+
+\paragraph{Notation.}
+A message is a probability vector $p = (p_0,\dots,p_{2^n-1})$ on a uniform grid $s_i = \mathrm{lo} + i\Delta$ with
+$2^n$ points; $n$ is the number of qubits of its register and $\Delta$ the spacing. $p_x$, $p_y$ are the inputs of
+a node and $p_z$ its output. $\N(s; m, v)$ is the Gaussian density with mean $m$ and variance $v$. $S$ is the number
+of shots, $\psucc$ the fraction of shots a node keeps, and $k$ the number of Grover iterations. $\ket{i}$ is the
+binary representation of $i$ (qubit~0 most significant) and $i \oplus j$ the bitwise XOR.
+
+\subsection{Encoding}\label{sec:encoding}
+
+\paragraph{Representation.}
+A Gaussian message is evaluated at the grid points and normalised, $p_i \propto \N(s_i; m, v)$, on a grid that
+covers about $\pm 5$ standard deviations. Grid point $i$ becomes the basis state $\ket{i}$ of an $n$-qubit
+register, and the message becomes
+\begin{equation}\label{eq:encoding}
+  \ket{\psi} = \sum_{i=0}^{2^n-1} \sqrt{p_i}\,\ket{i}.
+\end{equation}
+A computational-basis measurement returns grid point $i$ with probability $p_i$, the analogue of the firing rate
+of neuron $i$ in the paper. A grid of $2^n$ points needs $n$ qubits. We use point values, as the starter
+notebook does, rather than the interval masses of the paper: masses add about $\Delta^2/12$ to the decoded variance
+(Sheppard's correction), while point values decode within $10^{-3}$ of the true variance on our grids
+(\cref{tab:app-encoding}).
+
+\paragraph{Loading, and why Grover-Rudolph.}
+The starter loads messages with \texttt{qml.StatePrep}, a black box. We build the loading circuit ourselves with
+the Grover-Rudolph algorithm~\cite{grover2002,falco2026}, because two of the report questions ask what the
+encoding costs, and because the noise simulations and the hardware runs need the actual gates. Qubit $\ell$ splits
+each of the $2^\ell$ intervals fixed by the previous qubits into two halves, with a controlled rotation
+$R_y(2\theta_w)$, $\cos^2\theta_w = p(\text{left half of } w)/p(w)$; the $2^n - 1$ angles are computed
+classically. Compiled as uniformly controlled rotations with a Gray code~\cite{mottonen2004}, one message costs
+\begin{equation}\label{eq:gr-cost}
+  2^n - 1 \ R_y \ \text{gates} \quad\text{and}\quad 2^n - 2 \ \text{CNOTs, with no ancilla}
+\end{equation}
+(63 and 62 for $n = 6$). The compilation matters: written with multi-controlled rotations, the same circuit needs
+2{,}436 CNOTs for $n = 6$. \texttt{StatePrep} turns out to be the same construction~\cite{mottonen2004}, with the
+same CNOT count. The cost is linear in the number of grid points and exponential in the number of qubits.
+
+\subsection{Nodes}\label{sec:nodes}
+
+\paragraph{Addition node.}
+For independent $x$ and $y$, $z = x + y$ is distributed as the convolution of the two messages. Both registers must
+have the same spacing $\Delta$. An adder maps $\ket{i}\ket{j}\ket{0} \mapsto \ket{i}\ket{j}\ket{i+j}$ on an output
+register with one qubit more than the larger input, so that $i + j$ never wraps around. Terms with the same sum $k$
+but different $(i,j)$ are orthogonal in the input registers and do not interfere, so the output register reads
+$k$ with probability $p_z(k) = \sum_{i+j=k} p_x(i)\,p_y(j)$, the discrete convolution on the grid
+$\mathrm{lo}_z = \mathrm{lo}_x + \mathrm{lo}_y$. We wrote our own adder with the QFT construction of
+\citet{draper2000} instead of using \texttt{qml.OutAdder}: it is the same unitary (checked in the tests) but needs
+$O(n^2)$ gates instead of about $n\,2^n$ (186 against 4{,}688 gates for $n = 8$).
+
+\paragraph{Scaling node.}
+For $z = a y$ the event ``$y = s_i$'' is the event ``$z = a s_i$'', so the probabilities do not change; only the
+grid does: $\mathrm{lo}_z = a\,\mathrm{lo}$, $\Delta_z = a\Delta$. For $a > 0$ the node needs \emph{no gates},
+as in the paper, where scaling moves the neurons and keeps their firing rates. For $a < 0$ we apply $X$ to every
+qubit, which reverses the register ($X^{\otimes n}\ket{i} = \ket{2^n-1-i}$) and keeps a positive spacing
+$|a|\Delta$. Two limits: $a$ must be a known constant, and the new spacing no longer matches unscaled messages,
+so a scaled message must be re-encoded before an addition.
+
+\paragraph{Equality node: the design problem.}
+The equality node combines two beliefs about the same variable. On a common grid its output is the normalised
+product
+\begin{equation}\label{eq:eq-target}
+  p_z(i) = \frac{p_x(i)\,p_y(i)}{\sum_j p_x(j)\,p_y(j)} .
+\end{equation}
+The products are already present as amplitudes $\sqrt{p_x(i)p_y(j)}$ once both messages are loaded; the problem is
+the normalisation, which depends on both inputs. A unitary circuit cannot divide by it, so we let a measurement
+do the division: if a circuit produces the joint probability $P(X{=}i, \text{accept}) = p_x(i)p_y(i)$, then
+conditioning on acceptance gives exactly \cref{eq:eq-target}. This is rejection sampling, the idea that
+\citet{low2014} use for quantum inference on Bayesian networks.
+
+\paragraph{Equality node: our circuit.}
+We load the two messages in registers $X$ and $Y$ of $n$ qubits, and apply one CNOT from each qubit of $X$ to the
+matching qubit of $Y$ (\cref{fig:circuits}a). On basis states this layer acts as
+\begin{equation}\label{eq:eq-cnot}
+  \ket{i}_X\ket{j}_Y \;\mapsto\; \ket{i}_X\ket{i \oplus j}_Y, \qquad i \oplus j = 0 \iff i = j .
+\end{equation}
+The $Y$ register therefore reads 0 exactly when the two indices agree. We measure both registers and keep a shot
+only if $Y$ reads 0. A shot is kept with probability
+\begin{equation}\label{eq:psucc}
+  \psucc = \sum_i p_x(i)\,p_y(i),
+\end{equation}
+and the kept values of $X$ follow $p_x(i)p_y(i)/\psucc = p_z(i)$ (step-by-step derivation in \cref{app:equality}).
+The design assumes nothing about the shape of the messages. After a kept shot, $X$ holds the amplitude encoding
+of $p_z$, so it could also be passed to another node without decoding (\cref{sec:methods-ext}).
+
+\paragraph{Why CNOTs and post-selection.}
+The alternative we considered writes a single flag qubit $f = [\,i = j\,]$ and measures only $f$. It selects the
+same states, so it has the same $\psucc$ and the same output, but it needs an extra qubit and an $n$-controlled
+gate. The CNOT comparison needs neither: the node uses $2n$ qubits and $2(2^n - 2) + n$ CNOTs, i.e.\ 15 for $n = 3$
+and 130 for $n = 6$, of which 124 load the messages.
+
+\paragraph{The price: how many shots are kept.}
+For Gaussian messages on a fine grid (\cref{app:psucc}),
+\begin{equation}\label{eq:psucc-approx}
+  \psucc \;\approx\; \Delta\;\N\!\left(m_x - m_y;\ 0,\ v_x + v_y\right).
+\end{equation}
+Two consequences shape the rest of the report. First, in a Kalman update the Gaussian factor is the
+\emph{evidence} of the observation $y_t$, $\N(y_t;\ m_{\mathrm{pred}},\ v_{\mathrm{pred}} + \sigma_y^2)$:
+a surprising observation is expensive. Second, $\psucc$ halves with every extra qubit on a fixed range:
+a finer grid is expensive.
+
+\begin{figure}[t]
+\centering
+\begin{tabular}{@{}c@{\hspace{0.6cm}}c@{}}
+\textbf{(a)} equality node, $n = 3$ & \textbf{(b)} QFT adder \\[2pt]
+\begin{quantikz}[row sep=0.18cm, column sep=0.28cm, font=\small]
+\lstick[3]{$X$} & \gate[3]{U_x} & \ctrl{3} & & & \meter{} \\
+                & & & \ctrl{3} & & \meter{} \\
+                & & & & \ctrl{3} & \meter{} \\
+\lstick[3]{$Y$} & \gate[3]{U_y} & \targ{} & & & \meter{} \\
+                & & & \targ{} & & \meter{} \\
+                & & & & \targ{} & \meter{}
+\end{quantikz}
+&
+\begin{quantikz}[row sep=0.3cm, column sep=0.28cm, font=\small]
+\lstick{$\ket{i}$} & \qwbundle{n_x} & & \ctrl{2} & & & \\
+\lstick{$\ket{j}$} & \qwbundle{n_y} & & & \ctrl{1} & & \\
+\lstick{$\ket{0}$} & \qwbundle{n_z} & \gate{\mathrm{QFT}} & \gate{\Phi_{+i}} & \gate{\Phi_{+j}} & \gate{\mathrm{QFT}^\dagger} & \rstick{$\ket{i+j}$}
+\end{quantikz}
+\\[30pt]
+\multicolumn{2}{c}{\textbf{(c)} one Grover iteration of the amplified equality node} \\[2pt]
+\multicolumn{2}{c}{%
+\begin{quantikz}[row sep=0.3cm, column sep=0.3cm, font=\small]
+\lstick{$X$} & \qwbundle{n} & & \gate[2]{U^\dagger} & \gate[2]{I - 2\ket{0}\!\bra{0}} & \gate[2]{U} & \\
+\lstick{$Y$} & \qwbundle{n} & \gate{I - 2\ket{0}\!\bra{0}_Y} & & & &
+\end{quantikz}}
+\end{tabular}
+\caption{Circuits. \textbf{(a)} Equality node: $U_x$, $U_y$ load the messages (Grover-Rudolph); the CNOT layer
+writes $i \oplus j$ into $Y$; a shot is kept if $Y$ reads $000$, and the kept values of $X$ follow the normalised
+product $p_z$. \textbf{(b)} Addition node: $\Phi_{+i}$ and $\Phi_{+j}$ are controlled phase rotations that add $i$
+and $j$ in the Fourier basis~\cite{draper2000}; the output register has $n_z = \max(n_x, n_y) + 1$ qubits.
+\textbf{(c)} Grover iteration $G$ of \cref{sec:methods-ext}, with $U$ the circuit of panel (a) without the
+measurements: a sign flip on $Y = 0$, then a reflection about $U\ket{0}$. The reflection on all $2n$ qubits is the
+expensive part; one extra work qubit makes it about 4 times cheaper.}
+\label{fig:circuits}
+\end{figure}
+
+\subsection{Read-out and decoding}\label{sec:readout}
+A node is read out with $S$ shots. Each shot gives the index of a grid point; for the equality node only the
+$S_{\mathrm{used}} \sim \mathrm{Binomial}(S, \psucc)$ kept shots are used, for the other nodes $S_{\mathrm{used}} = S$.
+The decoded mean $\hat m$ and variance $\hat v$ are the mean and the variance of the histogram of the used shots.
+They are a sample mean and a sample variance, so for a Gaussian message
+\begin{equation}\label{eq:shot-error}
+  \varepsilon_m \approx \sqrt{v / S_{\mathrm{used}}}, \qquad \varepsilon_v \approx v\sqrt{2 / S_{\mathrm{used}}},
+\end{equation}
+and an error $\varepsilon$ of the mean needs $S \approx v/(\psucc\,\varepsilon^2)$ shots. A run with fewer than
+two used shots gives no variance and counts as failed. The exact output of a node also differs from the closed
+form by a discretisation error, which we report separately.
+
+\subsection{Kalman filter setup}\label{sec:kalman-setup}
+We use the paper's car: $x_t = x_{t-1} + u_t$ with $u_t \sim \N(4, 0.01)$, observation $y_t \sim \N(x_t, 2)$,
+prior $x_0 \sim \N(1, 0.5)$. A step \emph{predicts} with the addition node, decodes, re-encodes the prediction and
+the likelihood $\N(y_t, 2)$ on a common grid, and \emph{updates} with the equality node. Decoding and re-encoding
+between nodes is the interface the paper uses between its spiking nodes.
+
+\paragraph{Grid choices.}
+\emph{Predict:} the adder needs equal spacing, so the narrower message ($u$) sets it, with 1.5 points per standard
+deviation ($\Delta \approx 0.067$); each register gets the fewest qubits that cover $\pm 5$ standard deviations:
+7 for $x$, 4 for $u$, 8 for the sum, \textbf{19 qubits}. \emph{Update:} a common grid centred between the two means
+and covering $\pm 5$ standard deviations of the likelihood, 6 qubits per register, \textbf{12 qubits}. 6 qubits is
+more than accuracy needs: 5 already give errors of $10^{-8}$ (\cref{sec:res-kalman}), and each extra qubit halves
+$\psucc$. We keep 6, as in the starter, and note that the grid choice also sets the shot cost.
+
+\paragraph{Experiments.}
+One step with the starter's observation $y_1 = 5.8$; and ten steps of a simulated trajectory in which the sensor reads
+4 units too far at step~6 (about 3.1 standard deviations of the predicted observation), with $10^3$--$10^5$ shots per
+node and 30 seeds.
+
+\subsection{Validation protocol}\label{sec:validation}
+Every result is compared with a reference, at three levels.
+\begin{enumerate}
+  \item \emph{Exact.} The output probabilities of each circuit (state-vector simulation in PennyLane) are compared
+  with the exact discrete target (convolution, relabelled grid, normalised product) and with the closed-form rule.
+  The first comparison tests the circuit; the second adds the discretisation error, so the two are not confused.
+  \item \emph{Sampled.} Simulated shots (multinomial sampling of the exact output, much faster) are checked against
+  shots of the actual circuits.
+  \item \emph{Statistical.} RMS errors over repeated runs are compared with \cref{eq:shot-error}, with no free
+  parameter, and with the Cramér-Rao bound (\cref{sec:res-fisher}).
+\end{enumerate}
+In addition, 94 automatic tests (pytest) check every node, encoding and extension against an exact reference;
+all pass. Random experiments use fixed seeds, and the number of repetitions is given with each result.
+
+\subsection{Methods of the extensions}\label{sec:methods-ext}
+
+\paragraph{Amplitude amplification.}
+Let $U$ be the equality circuit without measurements. $U\ket{0} = \sin\theta\ket{\text{good}} + \cos\theta\ket{\text{bad}}$
+with $\sin^2\theta = \psucc$ and ``good'' meaning $Y = 0$. The Grover iteration of \cref{fig:circuits}c rotates the state
+by $2\theta$ towards the good part, so after $k$ iterations a shot is kept with probability
+$\sin^2((2k+1)\theta)$, and the kept shots still follow $p_z$. We choose
+$k^* = \mathrm{round}(\pi/(4\theta) - 1/2)$, computed classically from \cref{eq:psucc}: both messages are known when
+they are loaded, so fixed-point amplification is not needed. The work per kept shot drops from $1/\psucc$ to about
+$\pi/(2\sqrt{\psucc})$ applications of $U$~\cite{low2014}.
+
+\paragraph{Noise.}
+We wrote a density-matrix simulator with a two-qubit depolarizing channel of strength $p_2$ after every CNOT (checked
+against PennyLane's \texttt{default.mixed}): CNOTs dominate the errors of current devices, and a density matrix has no
+sampling error, so the bias due to noise is seen directly. The setting is one update with $n = 3$ (prediction
+$\N(5, 0.51)$, likelihood $\N(y, 2)$, normal $y = 5.8$, outlier $y = 9.7$). We report the total variation (TV) distance
+from the noiseless posterior on the same grid; other noise sources and $n = 6$ are in \cref{app:noise}.
+
+\paragraph{IBM hardware.}
+The $n = 3$ circuits, translated to Qiskit, ran on \texttt{ibm\_kingston} (Heron r2, 156 qubits) and on its calibrated
+noise model: three jobs, 20{,}000 shots per circuit, 125~s of QPU time, with read-out calibration circuits in the same job
+for mitigation. The third job ran plain and amplified circuits on the same data qubits, to compare them on equal terms.
+
+\paragraph{Fisher information and fully quantum chain.}
+We use the classical and quantum Fisher information and the Cramér-Rao bound~\cite{braunstein1994,meyer2021} to ask whether
+the read-out is optimal; to compare strategies fairly, every estimator gets the same number of applications of $U$ (an
+amplified run counts $2k+1$). In the fully quantum chain the update acts on the output register of the adder without
+decoding, either with the equality node or with one ancilla rotated by $\sqrt{L(z)/L_{\max}}$, where $L$ is the known
+likelihood (quantum rejection sampling~\cite{ozols2012}); with qubits measured, reset and reused, ten steps fit on 12 qubits.
