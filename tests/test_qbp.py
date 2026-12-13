@@ -26,7 +26,7 @@ def state_of(load, p, n):
     return circuit()
 
 
-# ---------------------------------------------------------------- encoding
+# encoding
 
 def test_paper_example_angles():
     """Triangle density, n = 3: the angles of arXiv:2601.17930, Section 5.1."""
@@ -64,7 +64,7 @@ def test_prepare_rejects_unknown_encoding():
         state_of(lambda q, w: prepare(q, w, "magic"), np.ones(4) / 4, 2)
 
 
-# ---------------------------------------------------------------- addition node
+# addition node
 
 @pytest.mark.parametrize("encoding", ENCODINGS)
 def test_addition_node(encoding):
@@ -88,7 +88,7 @@ def test_addition_node_needs_same_spacing():
         addition_node(np.ones(4) / 4, Grid(0, 0.1, 2), np.ones(4) / 4, Grid(0, 0.2, 2))
 
 
-# ---------------------------------------------------------------- scaling node
+# scaling node
 
 @pytest.mark.parametrize("a", [-1.5, -0.2, 0.5, 2.0])
 @pytest.mark.parametrize("method", ["flip", "relabel"])
@@ -113,7 +113,7 @@ def test_scaling_node_rejects_zero():
         scaling_node(0.0, np.ones(4) / 4, Grid(0, 1, 2))
 
 
-# ---------------------------------------------------------------- equality node
+# equality node
 
 def _equality_setup(mx=1.0, vx=0.5, my=2.0, vy=1.0, n=6):
     grid = grid_around(0.5 * (mx + my), max(vx, vy), n, width=5.0)
@@ -158,7 +158,7 @@ def test_equality_node_needs_same_grid():
         equality_node(np.ones(8) / 8, np.ones(4) / 4, grid)
 
 
-# ---------------------------------------------------------------- adders
+# adders
 
 def test_qft_adder_equals_outadder():
     rng = np.random.default_rng(5)
@@ -171,7 +171,7 @@ def test_qft_adder_equals_outadder():
         assert np.allclose(p_qft, p_lib, atol=1e-12)
 
 
-# ---------------------------------------------------------------- Kalman filter
+# Kalman filter
 
 from qbp.kalman import kalman_closed, kalman_hybrid, kalman_step  # noqa: E402
 from qbp.shots import rms_error, sample_node  # noqa: E402
@@ -218,7 +218,7 @@ def test_kalman_step_fails_cleanly_with_too_few_shots():
         kalman_step(1.0, 0.5, 20.0, shots=100, rng=np.random.default_rng(0))
 
 
-# ---------------------------------------------------------------- shot analysis helpers
+# shot analysis helpers
 
 def test_sample_node_keeps_fraction():
     rng = np.random.default_rng(1)
@@ -235,7 +235,7 @@ def test_rms_error_scales_like_inverse_sqrt_shots():
     assert 7 < rms_m[0] / rms_m[1] < 13          # sqrt(100) = 10
 
 
-# ---------------------------------------------------------------- amplitude amplification
+# amplitude amplification
 
 from qbp.amplification import (amplified_equality_node, amplified_success,  # noqa: E402
                                applications_per_kept_shot, optimal_iterations)
@@ -296,7 +296,7 @@ def test_kalman_with_amplification_matches_closed_form():
         assert s_amp["p_kept"] > 0.9 and s_amp["iterations"] == optimal_iterations(s_plain["p_succ"])
 
 
-# ---------------------------------------------------------------- hardware noise
+# hardware noise
 
 from itertools import product  # noqa: E402
 
@@ -361,7 +361,7 @@ def test_noise_circuit_has_the_cnot_count_of_the_amplified_node(k, expected):
     assert count_cnot(equality_gates(px, py, 6, k)[0]) == expected
 
 
-# ---------------------------------------------------------------- realistic noise (experiments/noise)
+# realistic noise (experiments/noise)
 
 import os  # noqa: E402
 import sys  # noqa: E402
@@ -424,7 +424,7 @@ def test_line_routing_keeps_the_state_and_only_couples_neighbours(work):
     assert np.allclose(back, noisy_probs(ops, q, 0.0), atol=1e-10)
 
 
-# ---------------------------------------------------------------- fully quantum chain
+# fully quantum chain
 
 from qbp.chain import Window, ancilla_equality_node, chain_step, in_place_adder, likelihood_rotation, step_kraus  # noqa: E402
 from qbp.kalman import M0, MU_U, V0, VAR_U, VAR_Y, centered_grid, kalman_closed, kalman_fully_quantum, simulate_car  # noqa: E402
@@ -492,7 +492,7 @@ def test_fully_quantum_filter_matches_closed_form():
         assert abs(p - np.sqrt(VAR_Y / s2) * np.exp(-(m + MU_U - y) ** 2 / (2 * s2))) < 1e-3
 
 
-# ---------------------------------------------------------------- Fisher information (extension)
+# Fisher information (extension)
 
 from qbp.fisher import (classical_fisher, equality_outcomes, full_measurement_outcomes,  # noqa: E402
                         histogram_product_mean, message_state, phase_message_state,
@@ -554,7 +554,7 @@ def test_posterior_mean_rms_reaches_the_expected_error():
     assert all(res[name][1] == 0 for name in ("post-selection", "amplified", "histogram product", "gaussian plug-in"))
 
 
-# ---------------------------------------------------------------- IBM hardware (extension)
+# IBM hardware (extension)
 
 from qbp.hardware import counts_to_joint, equality_qiskit, mitigate_readout, noise_case  # noqa: E402
 

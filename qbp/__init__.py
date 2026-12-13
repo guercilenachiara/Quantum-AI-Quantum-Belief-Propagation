@@ -1,10 +1,4 @@
-"""qbp: Quantum Gaussian Belief Propagation.
-
-Shared code for the project. Notebooks import from here so that everyone
-uses the same version of each node.
-
-    from qbp import grid, nodes, shots
-"""
+"""qbp: Quantum Gaussian Belief Propagation."""
 
 from .grid import (
     Grid,

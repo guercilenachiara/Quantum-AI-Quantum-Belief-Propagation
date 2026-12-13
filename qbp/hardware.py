@@ -1,14 +1,6 @@
-"""Extension: the equality node on IBM hardware (Qiskit).
+"""Equality node on IBM hardware (Qiskit): circuits, read-out mitigation and runs.
 
-The node is the same circuit as in qbp.noise: Grover-Rudolph loads, CNOT comparison, optionally k Grover
-iterations with one work qubit, all written in CNOT and one-qubit gates (qbp.noise.equality_gates). Here it
-is converted to a Qiskit circuit, compiled for an IBM processor (its native gates and qubit connectivity),
-and run either on a "fake" backend (a local simulator with the noise model calibrated on that processor)
-or on the real processor through Qiskit Runtime.
-
-Bit order. PennyLane wire 0 is the most significant bit of a register; Qiskit prints bitstrings with the
-last classical bit first. Data wire w is measured into classical bit w, so the printed string is reversed
-before reading the registers.
+Qiskit prints the last classical bit first, so the bitstrings are reversed before reading the registers.
 """
 
 import numpy as np
@@ -25,13 +17,13 @@ CASES = {"normal": 5.8, "outlier": 9.7}
 
 
 def noise_case(y, n=3, m_pred=M_PRED, v_pred=V_PRED, v_y=V_Y):
-    """Grid and the two messages of one update (same grid as notebook 05, section 4)."""
+    """Grid and messages of one update (same setting as notebook 05, section 4)."""
     g = grid_around(0.5 * (m_pred + y), v_y, n, width=2.5)
     return g, gaussian_probs(m_pred, v_pred, *g), gaussian_probs(y, v_y, *g)
 
 
 def to_qiskit(ops, qubits, n_measured):
-    """Qiskit circuit from a list of PennyLane CNOT / one-qubit operations; wires 0..n_measured-1 measured."""
+    """Convert PennyLane CNOT and one-qubit gates to a Qiskit circuit and measure the first wires."""
     qc = QuantumCircuit(qubits, n_measured)
     for op in ops:
         if op.name == "CNOT":
@@ -43,14 +35,13 @@ def to_qiskit(ops, qubits, n_measured):
 
 
 def equality_qiskit(px, py, n, k=0, work_qubit=False):
-    """The equality node (k Grover iterations) as a Qiskit circuit measuring the 2n data qubits."""
+    """Equality node with k Grover iterations as a Qiskit circuit."""
     ops, qubits = equality_gates(np.asarray(px) / np.sum(px), np.asarray(py) / np.sum(py), n, k, work_qubit)
     return to_qiskit(ops, qubits, 2 * n)
 
 
 def compile_for(qc, backend, seed=7, optimization_level=3, initial_layout=None):
-    """Compile for `backend`; returns the circuit and its size (two-qubit gates, depth, physical qubits).
-    `initial_layout` (physical qubits for wires 0, 1, ...) forces where the circuit starts."""
+    """Compile for `backend`. Returns the circuit and its two-qubit gates, depth and layout."""
     tqc = transpile(qc, backend=backend, optimization_level=optimization_level, seed_transpiler=seed,
                     initial_layout=initial_layout)
     ops = tqc.count_ops()
@@ -60,7 +51,7 @@ def compile_for(qc, backend, seed=7, optimization_level=3, initial_layout=None):
 
 
 def counts_to_joint(counts, n):
-    """Counts {bitstring: count} -> array joint[i, j] (x register = i, y register = j), wire 0 = MSB."""
+    """Counts -> joint[i, j], with x register = i and y register = j."""
     joint = np.zeros((2**n, 2**n))
     for key, c in counts.items():
         bits = key.replace(" ", "")[::-1]          # bits[w] = classical bit w = data wire w
@@ -70,12 +61,7 @@ def counts_to_joint(counts, n):
 
 
 def analyse(counts, grid: Grid, px, py, readout=None):
-    """Kept fraction, decoded posterior and distance from the noiseless posterior on the same grid.
-
-    `counts` is a Qiskit counts dict (or a joint array from counts_to_joint). With `readout` (the
-    per-qubit error rates from readout_errors) the read-out errors are inverted first (mitigation); the
-    kept fraction and the posterior are then estimates, not counts.
-    """
+    """Kept fraction, posterior and distance from the noiseless one; `readout` turns on the mitigation."""
     n = grid.n
     joint = counts_to_joint(counts, n) if isinstance(counts, dict) else np.asarray(counts, dtype=float)
     shots = joint.sum()
@@ -93,10 +79,10 @@ def analyse(counts, grid: Grid, px, py, readout=None):
     return {**out, "pz": pz, "mean": float(mean), "var": float(var), "tv": float(0.5 * np.abs(pz - ideal).sum())}
 
 
-# ---------------------------------------------------------------- read-out error mitigation
+# read-out error mitigation
 
 def measured_qubits(tqc, n_measured):
-    """Physical qubits on which the compiled circuit measures its data wires 0..n_measured-1."""
+    """Physical qubits measured by the compiled circuit."""
     phys = {}
     for inst in tqc.data:
         if inst.operation.name == "measure":
@@ -105,8 +91,7 @@ def measured_qubits(tqc, n_measured):
 
 
 def readout_calibration(phys, backend):
-    """Two calibration circuits on the physical qubits `phys`: all prepared in 0, and all in 1 (X),
-    measured into classical bits 0..len(phys)-1."""
+    """Calibration circuits: all qubits in 0 and all in 1."""
     circuits = []
     for flip in (False, True):
         qc = QuantumCircuit(backend.num_qubits, len(phys))
@@ -119,27 +104,22 @@ def readout_calibration(phys, backend):
 
 
 def readout_errors(counts0, counts1, n_bits):
-    """Read-out error rates (P(1 | 0), P(0 | 1)) of each classical bit 0..n_bits-1 from the calibration counts."""
+    """(P(1|0), P(0|1)) of each bit from the calibration counts."""
     def frac_one(counts, b):
         tot = sum(counts.values())
         return sum(c for k, c in counts.items() if k.replace(" ", "")[::-1][b] == "1") / tot
     return [(frac_one(counts0, b), 1.0 - frac_one(counts1, b)) for b in range(n_bits)]
 
 
-# ---------------------------------------------------------------- the experiment
+# the experiment
 
-# (case, Grover iterations k, work qubit). k* = 1 at the normal step and 13 at the outlier; a run with
-# k* = 13 would need about 2,000 CZ gates, so at the outlier we try a few iterations (notebook 05: with
-# noise fewer iterations than k* are better).
+# (case, Grover iterations k, work qubit). k* = 13 at the outlier is too deep for the chip, so we try fewer.
 EXPERIMENT = [("normal", 0, False), ("normal", 1, True),
               ("outlier", 0, False), ("outlier", 1, True), ("outlier", 2, True), ("outlier", 4, True)]
 
 
 def build_experiment(backend, n=3, plan=EXPERIMENT, seed=7):
-    """Compile every circuit of `plan` for `backend`, plus two read-out calibration circuits on all the
-    physical qubits they measure. An entry (case, k, work, layout) forces the physical qubits of the run.
-    Returns (list of dicts with the circuits and their sizes, calibration circuits, list of the
-    calibrated physical qubits)."""
+    """Compile the circuits of `plan` and the calibration circuits. Returns (runs, calibration, qubits)."""
     runs = []
     for case, k, work, *layout in plan:
         layout = layout[0] if layout else None
@@ -152,8 +132,7 @@ def build_experiment(backend, n=3, plan=EXPERIMENT, seed=7):
 
 
 def sampling_tv(px, py, n_kept, rng, reps=500):
-    """Total variation distance that `n_kept` perfect (noiseless) kept shots would show by chance alone:
-    mean and standard deviation over `reps` draws. A measured distance near this value is not noise."""
+    """Distance that perfect kept shots would show by chance (mean and standard deviation)."""
     ideal = np.asarray(px) * np.asarray(py)
     ideal = ideal / ideal.sum()
     n_kept = max(int(round(n_kept)), 1)
@@ -162,17 +141,12 @@ def sampling_tv(px, py, n_kept, rng, reps=500):
 
 
 def rates_for(run, phys, rates):
-    """Read-out error rates of the data wires of one run, from the calibration of all qubits `phys`."""
+    """Read-out error rates of the qubits of one run."""
     return [rates[phys.index(q)] for q in run["measured"]]
 
 
 def mitigate_readout(joint, rates):
-    """Invert independent per-qubit read-out errors on a joint distribution over the data wires.
-
-    joint[i, j] with wire 0 the most significant bit of i. Each wire w is measured through the matrix
-    A_w = [[1 - p10, p01], [p10, 1 - p01]] (columns: true value); we apply A_w^{-1} on its axis, clip the
-    small negative values this can produce and renormalize.
-    """
+    """Invert the read-out errors of each qubit, clip negative values and renormalize."""
     q = len(rates)
     t = np.asarray(joint, dtype=float).reshape((2,) * q)
     for w, (p10, p01) in enumerate(rates):
@@ -183,7 +157,7 @@ def mitigate_readout(joint, rates):
 
 
 def two_qubit_error(backend, gate=None):
-    """Median two-qubit gate error and read-out error reported by the backend's calibration."""
+    """Median two-qubit and read-out error of the backend."""
     t = backend.target
     gate = gate or next(g for g in ("cz", "ecr", "cx") if g in t.operation_names)
     e2 = [p.error for p in t[gate].values() if p is not None and p.error is not None]
@@ -192,11 +166,7 @@ def two_qubit_error(backend, gate=None):
 
 
 def run_sampler(circuits, backend, shots, seed=None):
-    """Run compiled circuits with the Qiskit Runtime Sampler; returns (list of counts, job).
-
-    On a fake backend this runs locally (no account, no QPU time). On a real backend it submits a job
-    that uses QPU time from the account.
-    """
+    """Run the circuits with the Runtime Sampler. A real backend uses QPU time."""
     from qiskit_ibm_runtime import SamplerV2
 
     sampler = SamplerV2(mode=backend)

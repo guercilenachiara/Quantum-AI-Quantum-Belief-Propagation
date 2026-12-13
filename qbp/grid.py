@@ -1,8 +1,4 @@
-"""Grids, discretized Gaussians, decoding and closed-form reference updates.
-
-Taken from section 0 of the starter notebook. A message lives on a uniform grid
-s_i = lo + i * delta, i = 0, ..., 2**n - 1.
-"""
+"""Grids, discretized Gaussians, decoding and closed-form rules (from the starter notebook)."""
 
 from typing import NamedTuple
 
@@ -10,7 +6,7 @@ import numpy as np
 
 
 class Grid(NamedTuple):
-    """A uniform grid of 2**n points. Unpacks like the notebook's (lo, delta, n) tuple."""
+    """Uniform grid of 2**n points: s_i = lo + i * delta."""
 
     lo: float
     delta: float

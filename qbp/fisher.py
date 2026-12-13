@@ -1,30 +1,17 @@
-"""Extension: Fisher information of the read-out (Lecture 11, "Quantum Advantage?").
-
-Three questions about how much a measurement of a node can tell us:
-
-1. Is the computational-basis measurement the best one? Compare the classical Fisher information F_C
-   of the measured probabilities with the quantum Fisher information F_Q of the state (the most any
-   measurement can give). For real amplitudes sqrt(p_i) the two are equal.
-2. Cramer-Rao: with N samples, an unbiased estimator has variance >= 1 / (N F).
-3. Where does the information of the equality node go: into the kept shots, into the count of kept
-   shots, or into the discarded shots?
-
-Derivatives are central finite differences, so every function takes a callable theta -> probabilities
-(or theta -> state vector).
-"""
+"""Fisher information of the read-out and comparison of estimators of the posterior mean."""
 
 import numpy as np
 import pennylane as qml
 
 from .amplification import amplified_success, optimal_iterations
 from .encoding import prepare
-from .grid import Grid, decode, equality_closed, gaussian_probs
+from .grid import Grid, equality_closed, gaussian_probs
 
 
-# ---------------------------------------------------------------- Fisher information
+# Fisher information
 
 def classical_fisher(probs, theta, eps=1e-4, tol=1e-14):
-    """F_C(theta) = sum_k (d p_k / d theta)^2 / p_k for a callable theta -> probability vector."""
+    """Classical Fisher information; `probs` maps theta to a probability vector."""
     p = np.asarray(probs(theta), dtype=float)
     dp = (np.asarray(probs(theta + eps)) - np.asarray(probs(theta - eps))) / (2 * eps)
     ok = p > tol
@@ -32,21 +19,21 @@ def classical_fisher(probs, theta, eps=1e-4, tol=1e-14):
 
 
 def quantum_fisher(state, theta, eps=1e-4):
-    """F_Q(theta) = 4 (<d psi|d psi> - |<psi|d psi>|^2) for a callable theta -> pure state vector."""
+    """Quantum Fisher information of a pure state; `state` maps theta to a state vector."""
     psi = np.asarray(state(theta), dtype=complex)
     dpsi = (np.asarray(state(theta + eps)) - np.asarray(state(theta - eps))) / (2 * eps)
     return float(4 * np.real(np.vdot(dpsi, dpsi) - abs(np.vdot(psi, dpsi)) ** 2))
 
 
 def cramer_rao(fisher, samples):
-    """Smallest standard deviation of an unbiased estimator from `samples` samples: 1 / sqrt(N F)."""
+    """Smallest standard deviation of an unbiased estimator."""
     return 1.0 / np.sqrt(samples * fisher)
 
 
-# ---------------------------------------------------------------- message states
+# message states
 
 def message_state(m, v, grid: Grid, encoding="grover_rudolph"):
-    """State vector of the circuit that loads N(m, v) on `grid` (amplitudes sqrt(p_i), real)."""
+    """State vector of the circuit that loads N(m, v)."""
     dev = qml.device("default.qubit", wires=grid.n)
 
     @qml.qnode(dev)
@@ -58,23 +45,14 @@ def message_state(m, v, grid: Grid, encoding="grover_rudolph"):
 
 
 def phase_message_state(theta, p, grid: Grid):
-    """Counter-example: fixed amplitudes sqrt(p_i) and the parameter in the phases, e^{i theta s_i}.
-
-    The information about theta is in the state (F_Q = 4 Var(s)) but a computational-basis measurement
-    sees only |amplitude|^2 = p_i, which does not depend on theta (F_C = 0), as R_z(theta)|+> in the lecture.
-    """
+    """Counter-example: the parameter is in the phases, so a basis measurement does not see it (F_C = 0)."""
     return np.sqrt(np.asarray(p, dtype=float)) * np.exp(1j * theta * grid.points)
 
 
-# ---------------------------------------------------------------- the equality node
+# the equality node
 
 def equality_outcomes(px, py, k=0):
-    """Probabilities of the outcomes of one run of the equality node with k Grover iterations.
-
-    Entries 0 .. 2^n - 1: the run is kept and the x register reads i. Last entry: the run is discarded.
-    Without amplification (k = 0) a run is kept with probability p_succ; with k iterations with
-    sin^2((2k + 1) theta); the kept shots always follow px py / p_succ.
-    """
+    """Outcome probabilities of one run with k Grover iterations; the last entry is a discarded run."""
     prod = np.asarray(px, dtype=float) * np.asarray(py, dtype=float)
     p_succ = prod.sum()
     keep = p_succ if k == 0 else amplified_success(p_succ, k)
@@ -82,19 +60,14 @@ def equality_outcomes(px, py, k=0):
 
 
 def full_measurement_outcomes(px, py):
-    """Probabilities of (i, j) when both registers of the plain equality circuit are read.
-
-    The y register holds i XOR j, so reading both registers gives i and j: one independent sample of
-    each message per run, whatever the outcome of the comparison.
-    """
+    """Outcome probabilities when both registers are read: one sample of each message per run."""
     return np.outer(px, py).ravel()
 
 
-# ---------------------------------------------------------------- estimators of the posterior mean
+# estimators of the posterior mean
 
 def histogram_product_mean(counts_x, counts_y, grid: Grid):
-    """Posterior mean from samples of both messages, without assuming a shape: the product of the two
-    histograms, normalized (equivalent to matching every sample of x with every sample of y)."""
+    """Posterior mean from the product of the two histograms (no assumption on the shape)."""
     prod = np.asarray(counts_x, dtype=float) * np.asarray(counts_y, dtype=float)
     if prod.sum() == 0:
         return np.nan
@@ -102,20 +75,15 @@ def histogram_product_mean(counts_x, counts_y, grid: Grid):
 
 
 def gaussian_plugin_mean(samples_x, samples_y):
-    """Posterior mean assuming both messages are Gaussian: sample means and variances in the closed form."""
+    """Posterior mean from the closed form on the sample means and variances."""
     return equality_closed(np.mean(samples_x), np.var(samples_x, ddof=1),
                            np.mean(samples_y), np.var(samples_y, ddof=1))[0]
 
 
 def posterior_mean_rms(px, py, grid: Grid, budget, reps, rng, k=None):
-    """RMS error of four estimators of the posterior mean, for the same budget of runs of U.
+    """RMS error of four estimators with the same number of applications of U.
 
-    budget = number of applications of the equality circuit U (two message loads and n CNOT).
-      post-selection     budget runs, keep the shots with y = 0, average them;
-      amplified          budget / (2k + 1) runs with k Grover iterations, same estimator;
-      histogram product  budget runs, read both registers, histogram_product_mean;
-      gaussian plug-in   budget runs, read both registers, gaussian_plugin_mean.
-    k=None uses the optimal number of iterations. Returns {name: (rms, fraction of failed estimates)}.
+    An amplified run counts 2k + 1 (k=None: optimal k). Returns {name: (rms, fraction of failed runs)}.
     """
     px, py = np.asarray(px, float) / np.sum(px), np.asarray(py, float) / np.sum(py)
     s = grid.points

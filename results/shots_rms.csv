@@ -1,9 +1,0 @@
-node,shots,rms_mean,rms_var,fraction_runs_without_estimate,reps,seed
-addition,100,0.09527,0.1115,0,50,0
-addition,1000,0.02879,0.03732,0,50,0
-addition,10000,0.00899,0.0103,0,50,0
-addition,100000,0.00269,0.00371,0,50,0
-equality,100,0.31386,0.23099,0.18,50,0
-equality,1000,0.09224,0.08191,0,50,0
-equality,10000,0.02586,0.02557,0,50,0
-equality,100000,0.01072,0.00751,0,50,0

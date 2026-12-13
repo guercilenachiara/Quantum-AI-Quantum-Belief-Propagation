@@ -1,13 +1,7 @@
-"""Extension: hardware noise on the equality node (plain and amplified).
+"""Equality node with CNOT noise (density matrix).
 
-The node is written in CNOT and one-qubit gates (Grover-Rudolph encoding). Every CNOT is followed by a
-two-qubit depolarizing channel: with probability p2 one of the 15 non-identity Pauli pairs, chosen
-uniformly, hits the two qubits. One-qubit gates and the read-out are taken as perfect, because CNOT
-errors usually dominate. The state is a density matrix, so there is no sampling error: what remains is
-the distortion (bias) caused by the noise.
-
-With work_qubit=True the reflections of the amplified node may use one extra qubit, prepared in |0>,
-which makes their decomposition much shorter.
+Every CNOT is followed by a two-qubit depolarizing channel with error probability p2.
+One-qubit gates and read-out are perfect.
 """
 
 import numpy as np
@@ -21,10 +15,7 @@ GATE_SET = {"RX", "RY", "RZ", "PhaseShift", "Hadamard", "PauliX", "PauliY", "Pau
 
 
 def _reflection(wires, work):
-    """I - 2|0...0><0...0| on `wires`; `work` is a list with zero or one work wires (in |0>).
-
-    Without a work wire it is qml.FlipSign, exactly as in qbp.amplification (same CNOT count).
-    """
+    """I - 2|0...0><0...0|, with zero or one work wires."""
     if not work:
         qml.FlipSign([0] * len(wires), wires=wires)
         return
@@ -38,7 +29,7 @@ def _reflection(wires, work):
 
 
 def equality_gates(px, py, n, k=0, work_qubit=False):
-    """Gates (CNOT and one-qubit) of the equality node with k Grover iterations, and the number of qubits."""
+    """Gates (CNOT and one-qubit) of the node with k Grover iterations, and the number of qubits."""
     xw, yw = list(range(n)), list(range(n, 2 * n))
     work = [2 * n] if work_qubit else []
 
@@ -80,7 +71,7 @@ def _cnot(rho, c, t, q):
 
 
 def _depolarize(rho, a, b, p2, q):
-    """Two-qubit depolarizing: (1 - lam) rho + lam Tr_ab(rho) (x) I/4, with lam = 16 p2 / 15."""
+    """Two-qubit depolarizing channel on qubits a and b."""
     lam = 16 * p2 / 15
     axes = (a, b, q + a, q + b)
     front = np.moveaxis(rho, axes, (0, 1, 2, 3))
@@ -93,7 +84,7 @@ def _depolarize(rho, a, b, p2, q):
 
 
 def noisy_probs(ops, qubits, p2):
-    """Outcome probabilities of all qubits (wire 0 most significant), starting from |0...0>."""
+    """Outcome probabilities of all qubits, starting from |0...0>."""
     rho = np.zeros((2,) * (2 * qubits), dtype=complex)
     rho[(0,) * (2 * qubits)] = 1.0
     pending = {}                                             # product of one-qubit gates per wire
@@ -115,11 +106,9 @@ def noisy_probs(ops, qubits, p2):
 
 
 def noisy_equality_node(px, py, grid: Grid, p2, k=0, work_qubit=False):
-    """Equality node with k Grover iterations and CNOT error probability p2.
+    """Equality node with k Grover iterations and CNOT error p2.
 
-    Shots are kept when the y register reads 0, as on hardware (the work qubit is not measured).
-    Returns a dict: pz, p_kept, mean, var, cnot, and tv, the total variation distance between pz and the
-    noiseless posterior on the same grid.
+    tv is the total variation distance from the noiseless posterior on the same grid.
     """
     if not 0 <= p2 <= 15 / 16:
         raise ValueError("p2 must be between 0 and 15/16")

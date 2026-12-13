@@ -1,24 +1,6 @@
-"""Loading a message into a register with the Grover-Rudolph algorithm.
+"""Grover-Rudolph state preparation (arXiv:2601.17930).
 
-Reference: A. Falco, D. Falco-Pomares, H. G. Matthies, "A Rigorous and Self-Contained Proof of
-the Grover-Rudolph State Preparation Algorithm", arXiv:2601.17930 (2026).
-
-Given probabilities p_0, ..., p_{2^n - 1} on a grid, Grover-Rudolph prepares
-sum_k sqrt(p_k) |k> one qubit at a time. Qubit l splits every interval of the previous level in
-two halves, with a rotation whose angle is fixed by the mass of the left half:
-
-    cos^2(theta_w) = p(left half of w) / p(w).
-
-Conventions used here:
-* wire 0 is the most significant bit (PennyLane's convention), so it makes the first split;
-* the paper's rotation R(theta) is qml.RY(2 * theta) (Remark 4.3 of the paper);
-* if p(w) = 0 the angle is set to 0, as in the paper.
-
-Two circuits prepare the same state:
-* grover_rudolph: one multi-controlled RY per tree node (2^n - 1 rotations, Theorem 2.4);
-* grover_rudolph_gray: each level as a uniformly controlled RY, transpiled into RY and CNOT
-  with a Gray-code ladder and a Walsh-Hadamard transform of the angles (Section 6). It needs
-  2^n - 1 RY and 2^n - 2 CNOT gates and no ancillas.
+Wire 0 is the most significant bit. The paper's R(theta) is qml.RY(2 * theta).
 """
 
 from math import erf
@@ -29,15 +11,10 @@ import pennylane as qml
 from .grid import grid_points
 
 
-# ---------------------------------------------------------------- probabilities
+# probabilities
 
 def interval_masses(m, v, lo, delta, n):
-    """Discretized Gaussian N(m, v) as the mass of each grid cell [s_i - delta/2, s_i + delta/2].
-
-    This is the paper's convention (masses of intervals). The starter notebook's
-    gaussian_probs evaluates the density at the grid points instead. Both are normalized
-    over the grid, so the tails outside the grid are dropped.
-    """
+    """Gaussian N(m, v) as the mass of each grid cell (the paper's convention), normalized on the grid."""
     s = grid_points(lo, delta, n)
     edges = np.append(s - delta / 2, s[-1] + delta / 2)
     cdf = np.array([0.5 * (1 + erf((e - m) / np.sqrt(2 * v))) for e in edges])
@@ -45,15 +22,10 @@ def interval_masses(m, v, lo, delta, n):
     return p / p.sum()
 
 
-# ---------------------------------------------------------------- angles
+# angles
 
 def gr_angles(p):
-    """Grover-Rudolph angles, one array per level.
-
-    Returns a list `thetas` with len(thetas) = n. thetas[l] has 2^l entries: entry b is the
-    angle of the tree node whose prefix (the values of wires 0..l-1, wire 0 most significant)
-    is the integer b. Angles are in the paper's convention, in [0, pi/2].
-    """
+    """Grover-Rudolph angles: thetas[l][b] is the angle of the node at level l with prefix b."""
     p = np.asarray(p, dtype=float)
     p = p / p.sum()
     n = int(np.log2(len(p)))
@@ -69,18 +41,15 @@ def gr_angles(p):
     return thetas
 
 
-# ---------------------------------------------------------------- circuits
+# circuits
 
 def _bits(b, length):
-    """Integer b as a list of `length` bits, most significant first."""
+    """Bits of b, most significant first."""
     return [(b >> (length - 1 - j)) & 1 for j in range(length)]
 
 
 def grover_rudolph(p, wires):
-    """Grover-Rudolph circuit with one multi-controlled RY per tree node (2^n - 1 rotations).
-
-    Call inside a QNode, in place of qml.StatePrep(np.sqrt(p), wires).
-    """
+    """Grover-Rudolph circuit with multi-controlled RY gates."""
     wires = list(wires)
     thetas = gr_angles(p)
     if len(thetas) != len(wires):
@@ -93,14 +62,9 @@ def grover_rudolph(p, wires):
 
 
 def uniformly_controlled_ry(angles, controls, target, tol=0.0):
-    """Uniformly controlled RY: applies RY(angles[b]) to `target` when the controls hold the integer b.
+    """RY(angles[b]) on `target` when the controls hold b, using 2^k RY and 2^k CNOT (Gray code).
 
-    Ancilla-free transpilation into RY and CNOT (Gray-code ladder). With k controls it uses
-    2^k RY and 2^k CNOT gates. The RY angles come from a Walsh-Hadamard transform of `angles`:
-    with Gray codes g_i = i ^ (i >> 1), the target ends up rotated by
-    sum_i (-1)^{popcount(b & g_i)} phi_i, so phi = M^T angles / 2^k with M[b, i] = (-1)^{popcount(b & g_i)}.
-
-    RY gates with |phi| <= tol are skipped (tol = 0 keeps all of them, as in the paper's count).
+    RY gates with angle below tol are skipped; tol=0 keeps all of them.
     """
     controls = list(controls)
     k = len(controls)
@@ -125,15 +89,7 @@ ENCODINGS = ("stateprep", "grover_rudolph")
 
 
 def prepare(p, wires, encoding="stateprep"):
-    """Load a message into `wires`. The single entry point used by every node.
-
-    encoding="stateprep"       qml.StatePrep(sqrt(p)): fast to simulate (default).
-    encoding="grover_rudolph"  our Grover-Rudolph circuit in RY and CNOT (Gray code): explicit gates,
-                               needed to count the real cost of a node or to add hardware noise.
-
-    Both prepare exactly the same state (checked in notebooks/01_encoding.ipynb and tests/), so node
-    results do not depend on this choice; only gate counts and simulation time do.
-    """
+    """Load a message into `wires`, with qml.StatePrep or with our Grover-Rudolph circuit (same state)."""
     p = np.asarray(p, dtype=float)
     p = p / p.sum()
     if encoding == "stateprep":
@@ -145,11 +101,7 @@ def prepare(p, wires, encoding="stateprep"):
 
 
 def grover_rudolph_gray(p, wires, tol=0.0):
-    """Grover-Rudolph circuit transpiled into RY and CNOT only (paper, Section 6).
-
-    Uses 2^n - 1 RY and 2^n - 2 CNOT gates, no ancillas. With tol > 0, RY gates whose
-    angle is below tol are skipped (for a symmetric distribution many angles vanish).
-    """
+    """Grover-Rudolph circuit in RY and CNOT only: 2^n - 1 RY and 2^n - 2 CNOT."""
     wires = list(wires)
     thetas = gr_angles(p)
     if len(thetas) != len(wires):

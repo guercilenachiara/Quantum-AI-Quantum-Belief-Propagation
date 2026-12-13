@@ -1,27 +1,7 @@
-"""Extension: a fully quantum chain of nodes (no decoding and re-encoding between them).
+"""Fully quantum chain: the update acts on the adder's output without decoding.
 
-One filter step: the addition node produces the state
-
-    sum_{i,j} sqrt(px(i) pu(j)) |i>|j>|i + j>,
-
-whose last register is entangled with the inputs. The update acts directly on that register, in one of
-two ways:
-
-* method="register": load the likelihood in a second register, CNOT the output onto it and keep the
-  shots where it reads 0 (the equality node of qbp.nodes);
-* method="ancilla": the likelihood L is a known function, so rotate one ancilla qubit to
-  sqrt(1 - L/Lmax)|0> + sqrt(L/Lmax)|1>, controlled by the output register, and keep the shots where
-  it reads 1 (quantum rejection sampling, Ozols et al.).
-
-Both multiply every term by sqrt(L(i + j)) up to a constant. Terms with different (i, j) are orthogonal,
-so they cannot interfere and the kept shots give
-
-    p(z) proportional to L(z) sum_{i+j=z} px(i) pu(j),
-
-the exact posterior on the grid, even though the register is entangled.
-
-Success probability: sum_z p(z) L(z) / Lmax for the ancilla (does not depend on the grid spacing),
-sum_z p(z) L(z) / sum_z L(z) for the register (proportional to the spacing).
+The update is either the equality node ("register") or one ancilla rotated by the known likelihood
+("ancilla", quantum rejection sampling).
 """
 
 import numpy as np
@@ -35,7 +15,7 @@ METHODS = ("ancilla", "register")
 
 
 def likelihood_rotation(lik, wires, ancilla):
-    """|z>|0> -> |z>( sqrt(1 - L/Lmax)|0> + sqrt(L/Lmax)|1> ), with lik = L on the grid (any scale)."""
+    """Rotate the ancilla so that it reads 1 with probability L(z) / Lmax."""
     lik = np.asarray(lik, dtype=float)
     uniformly_controlled_ry(2 * np.arcsin(np.sqrt(np.clip(lik / lik.max(), 0, 1))), list(wires), ancilla)
 
@@ -47,7 +27,7 @@ def ancilla_equality_circuit(px, lik, n, encoding="stateprep"):
 
 
 def ancilla_equality_node(px, lik, grid: Grid, encoding="stateprep"):
-    """Equality node z = x = y when the second message is a known function. Returns (pz, p_succ)."""
+    """Equality node when the second message is a known function. Returns (pz, p_succ)."""
     n = grid.n
 
     @qml.qnode(qml.device("default.qubit", wires=n + 1))
@@ -60,7 +40,7 @@ def ancilla_equality_node(px, lik, grid: Grid, encoding="stateprep"):
 
 
 def chain_step_circuit(px, pu, lik, nx, nu, method="ancilla", encoding="stateprep"):
-    """Adder followed by the update on its output register. Returns the wires (x, u, out, flag)."""
+    """Adder and update. Returns the wires (x, u, out, flag)."""
     n_out = max(nx, nu) + 1
     xw, uw = list(range(nx)), list(range(nx, nx + nu))
     ow = list(range(nx + nu, nx + nu + n_out))
@@ -78,10 +58,9 @@ def chain_step_circuit(px, pu, lik, nx, nu, method="ancilla", encoding="statepre
 
 
 def chain_step(px, gx: Grid, pu, gu: Grid, m_lik, v_lik, method="ancilla", encoding="stateprep"):
-    """One filter step without decoding in between; the likelihood is N(m_lik, v_lik).
+    """One filter step without decoding, with likelihood N(m_lik, v_lik).
 
-    Returns a dict: pz, grid, p_succ, qubits, and entropy, the entanglement entropy (bits) between the
-    output register and the inputs just before the update.
+    entropy is the entanglement (bits) between the output register and the inputs before the update.
     """
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}; choose one of {METHODS}")
@@ -106,7 +85,7 @@ def chain_step(px, gx: Grid, pu, gu: Grid, m_lik, v_lik, method="ancilla", encod
 
 
 def in_place_adder(x_wires, u_wires):
-    """|x>|u> -> |x + u mod 2^n>|u> (Draper): the sum overwrites x, no output register needed."""
+    """|x>|u> -> |x + u mod 2^n>|u>."""
     qml.QFT(wires=x_wires)
     nu = len(u_wires)
     for j, xw in enumerate(x_wires):
@@ -118,10 +97,7 @@ def in_place_adder(x_wires, u_wires):
 
 
 class Window:
-    """Moving grid of the x register. Index i stands for base + ((i - offset) mod 2^n) delta.
-
-    The sum is modulo 2^n, so after every step the window is recentred by changing the labels only.
-    """
+    """Moving grid of the x register: recentred at every step by changing the labels only."""
 
     def __init__(self, grid: Grid):
         self.base, self.delta, self.n, self.offset = grid.lo, grid.delta, grid.n, 0
@@ -137,11 +113,7 @@ class Window:
 
 
 def step_kraus(pu, lik, nx, nu):
-    """Kraus operators K_j of one step with in-place adder, as built by the circuit (one per value of u).
-
-    u is loaded, added to x, the ancilla is rotated and measured (kept if 1), and u and the ancilla are then
-    reset, so both can be used again at the next step. The map on x is rho -> sum_j K_j rho K_j^dagger.
-    """
+    """Kraus operators of one step, one per value of u (u and the ancilla are reset afterwards)."""
     xw, uw, anc = list(range(nx)), list(range(nx, nx + nu)), nx + nu
 
     @qml.qnode(qml.device("default.qubit", wires=nx + nu + 1))

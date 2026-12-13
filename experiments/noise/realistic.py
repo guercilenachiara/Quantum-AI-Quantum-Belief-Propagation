@@ -14,7 +14,7 @@ import pennylane as qml  # noqa: E402
 import qbp.noise as N  # noqa: E402
 from qbp.amplification import optimal_iterations  # noqa: E402
 from qbp.grid import decode, gaussian_probs, grid_around  # noqa: E402
-from qbp.noise import count_cnot, equality_gates, noisy_equality_node, noisy_probs  # noqa: E402
+from qbp.noise import count_cnot, equality_gates, noisy_probs  # noqa: E402
 
 RESULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "results")
 

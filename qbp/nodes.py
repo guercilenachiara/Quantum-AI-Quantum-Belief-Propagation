@@ -1,15 +1,4 @@
-"""Belief propagation nodes as quantum circuits.
-
-Every node takes probability vectors on grids and returns the output probabilities
-together with the output grid, so nodes can be chained and checked against the
-closed-form rules in qbp.grid.
-
-The addition node comes from the starter notebook.
-
-Every node loads its messages through qbp.encoding.prepare and takes an `encoding` argument:
-"stateprep" (default, fast) or "grover_rudolph" (explicit RY/CNOT gates). Both give the same
-state, so results do not depend on it.
-"""
+"""Addition, scaling and equality nodes as quantum circuits."""
 
 import numpy as np
 import pennylane as qml
@@ -19,12 +8,7 @@ from .grid import Grid
 
 
 def qft_out_adder(x_wires, y_wires, out_wires):
-    """|x>|y>|b> -> |x>|y>|b + x + y mod 2^len(out)> with the QFT (Draper) construction.
-
-    Same unitary as qml.OutAdder (checked in demos/02_qft_arithmetic.ipynb and tests/), but with
-    O(n^2) controlled phase shifts instead of the ~n 2^n gates of qml.OutAdder's default
-    decomposition, so it is also about 10 times faster to simulate.
-    """
+    """|x>|y>|b> -> |x>|y>|b + x + y> with the QFT (Draper). Same unitary as qml.OutAdder, fewer gates."""
     qml.QFT(wires=out_wires)
     for reg in (x_wires, y_wires):
         nr = len(reg)
@@ -40,16 +24,9 @@ ADDERS = ("qft", "pennylane")
 
 
 def addition_node(px, grid_x: Grid, py, grid_y: Grid, encoding="stateprep", adder="qft"):
-    """Quantum addition node z = x + y (notebook section 2).
+    """z = x + y: the output register gives the convolution of the two messages.
 
-    Both grids must have the same spacing delta. Maps |i>|j>|0> -> |i>|j>|i+j>; the output
-    register has one extra qubit so i + j never wraps around. Measuring the output register
-    gives the convolution of the two messages.
-
-    adder="qft"        hand-built QFT adder (qft_out_adder): O(n^2) gates, fast (default);
-    adder="pennylane"  qml.OutAdder, as in the starter notebook. Same unitary.
-
-    Returns (pz, grid_z).
+    The two grids must have the same spacing. Returns (pz, grid_z).
     """
     if not np.isclose(grid_x.delta, grid_y.delta):
         raise ValueError("addition_node needs the same grid spacing for x and y")
@@ -77,23 +54,9 @@ def addition_node(px, grid_x: Grid, py, grid_y: Grid, encoding="stateprep", adde
 
 
 def scaling_node(a, py, grid_y: Grid, method="flip", encoding="stateprep"):
-    """Scaling node z = a * y (notebook section 3).
+    """z = a * y: the probabilities stay the same, only the grid changes.
 
-    If y takes the grid value s_i = lo + i * delta with probability p_i, then z = a * y
-    takes the value a * s_i with the same probability p_i. So the probabilities do not
-    change: only the grid does, and no gate is needed. This mirrors the paper, where the
-    scaling node moves the neurons' locations and keeps their firing rates.
-
-    For a < 0 the grid is reversed. Two equivalent options:
-
-    * method="relabel": keep the register as it is and use a negative spacing,
-      grid_z = (a * lo, a * delta, n). No gates.
-    * method="flip": apply X to every qubit, which maps |i> to |2^n - 1 - i> and reverses
-      the register, so the grid keeps a positive spacing:
-      grid_z = (a * s_max, |a| * delta, n), with s_max the largest point of grid_y.
-
-    For a > 0 both methods are the same relabelling.
-
+    For a < 0, "flip" reverses the register with X gates and "relabel" uses a negative spacing.
     Returns (pz, grid_z).
     """
     if a == 0:
@@ -123,14 +86,7 @@ def scaling_node(a, py, grid_y: Grid, method="flip", encoding="stateprep"):
 
 
 def equality_circuit(px, py, n, encoding="stateprep"):
-    """Gates of the equality node on wires 0..n-1 (register x) and n..2n-1 (register y).
-
-    1. Load the two messages: sum_{i,j} sqrt(px(i) py(j)) |i>|j>.
-    2. CNOT from every qubit of x to the matching qubit of y: |i>|j> -> |i>|i XOR j>.
-       The y register now holds i XOR j, which is 0 exactly when i = j.
-    Measuring the y register and keeping the shots where it reads 0 (post-selection)
-    leaves sum_i sqrt(px(i) py(i)) |i> in register x, up to normalization.
-    """
+    """Load x and y, then CNOT x onto y: the y register holds i XOR j, which is 0 when i = j."""
     xw, yw = list(range(n)), list(range(n, 2 * n))
     prepare(px, xw, encoding)
     prepare(py, yw, encoding)
@@ -140,22 +96,9 @@ def equality_circuit(px, py, n, encoding="stateprep"):
 
 
 def equality_node(px, py, grid: Grid, encoding="stateprep"):
-    """Equality node z = x = y (notebook section 4): normalized product of two messages.
+    """z = x = y: normalized product of two messages on the same grid.
 
-    Design (post-selection): load x and y in two registers, CNOT x onto y so that the y register
-    holds i XOR j, measure y and keep only the shots where it reads 0, i.e. where i = j.
-    The kept shots measure register x with probability
-
-        pz(i) = px(i) py(i) / sum_j px(j) py(j),
-
-    which is the equality-node message. The fraction of kept shots is
-
-        p_succ = sum_j px(j) py(j).
-
-    Cost: 2n qubits, two message loads, n CNOT gates; only a fraction p_succ of the shots is usable.
-
-    Both messages must be on the same grid. Returns (pz, p_succ), computed exactly from the
-    circuit's output probabilities.
+    Keeps only the outcomes where the y register reads 0. Returns (pz, p_succ).
     """
     px, py = np.asarray(px, dtype=float), np.asarray(py, dtype=float)
     n = grid.n
@@ -177,13 +120,7 @@ def equality_node(px, py, grid: Grid, encoding="stateprep"):
 
 
 def equality_node_sampled(px, py, grid: Grid, shots, seed=None, encoding="stateprep"):
-    """Equality node with a finite number of shots, as on hardware.
-
-    Runs the circuit `shots` times, measures both registers, keeps the shots where the y register
-    reads 0 and histograms register x over the kept shots.
-
-    Returns (pz_estimate, n_kept). pz_estimate is None if no shot was kept.
-    """
+    """Equality node with a finite number of shots. Returns (pz, n_kept), pz is None if no shot is kept."""
     n = grid.n
     dev = qml.device("default.qubit", wires=2 * n, seed=seed)
 

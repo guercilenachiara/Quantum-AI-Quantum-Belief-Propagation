@@ -8,7 +8,7 @@ Suggested by the course instructor.
 
 The starter notebook loads every message with `qml.StatePrep(np.sqrt(p))`, which hides how a Gaussian is
 actually loaded into qubits and what it costs. This paper gives a construction, a correctness proof and error
-bounds for exactly that step. It answers the report questions on **encoding** and on **quantum cost**.
+bounds for exactly that step. It covers both the **encoding** and its **cost**.
 
 ## The construction (Sections 2-3)
 

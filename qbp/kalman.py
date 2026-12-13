@@ -1,10 +1,4 @@
-"""The paper's car-tracking Kalman filter (notebook section 5 and extensions).
-
-Model: x_t = x_{t-1} + u_t, u_t ~ N(4, 0.01), y_t ~ N(x_t, 2), prior x_0 ~ N(1, 0.5).
-One step: predict with the addition node, update with the equality node.
-Between nodes the message is decoded to (mean, variance) and re-encoded on a new grid,
-the encode / decode interface the paper uses between its spiking nodes.
-"""
+"""Kalman filter of the paper: x_t = x_{t-1} + u_t, u_t ~ N(4, 0.01), y_t ~ N(x_t, 2), x_0 ~ N(1, 0.5)."""
 
 import numpy as np
 
@@ -21,16 +15,11 @@ VAR_Y = 2.0              # observation noise
 
 
 class FilterFailure(RuntimeError):
-    """A finite-shot step kept too few shots to estimate the posterior (mean and variance)."""
+    """Too few shots kept to estimate the posterior."""
 
 
 def simulate_car(steps, rng, outliers=None, m0=M0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y):
-    """Simulate the paper's car: x_t = x_{t-1} + u_t, y_t = x_t + noise.
-
-    The start x_0 = m0 is the mean of the prior. `outliers` maps a step t (1-based) to an extra
-    offset added to y_t (a sensor glitch). Returns (true positions, observations), arrays of
-    length `steps`.
-    """
+    """Simulate positions and observations. `outliers` maps a step (from 1) to an offset added to y."""
     outliers = outliers or {}
     xs, ys = [], []
     x = m0
@@ -43,7 +32,7 @@ def simulate_car(steps, rng, outliers=None, m0=M0, mu_u=MU_U, var_u=VAR_U, var_y
 
 
 def kalman_closed(ys, m0=M0, v0=V0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y):
-    """Closed-form Kalman filter. Returns a list of (mean, variance) after each step."""
+    """Closed-form filter: list of (mean, variance) after each step."""
     m, v = m0, v0
     out = []
     for y in ys:
@@ -54,7 +43,7 @@ def kalman_closed(ys, m0=M0, v0=V0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y):
 
 
 def centered_grid(m, v, delta, width=5.0, max_qubits=10):
-    """Grid with spacing `delta`, centred on m, with the fewest qubits covering m +/- width sd."""
+    """Smallest grid with spacing `delta` that covers m +/- width standard deviations."""
     points_needed = 2 * width * np.sqrt(v) / delta + 1
     n = int(np.ceil(np.log2(max(points_needed, 2))))
     if n > max_qubits:
@@ -63,36 +52,22 @@ def centered_grid(m, v, delta, width=5.0, max_qubits=10):
 
 
 def predict_grids(m, v, mu_u, var_u, points_per_sd=1.5, width=5.0, max_qubits=10):
-    """Grids for the addition node. Both registers need the same spacing, so the spacing is set by
-    the narrower of the two messages (`points_per_sd` grid points per standard deviation)."""
+    """Grids for the addition node; the narrower message sets the common spacing."""
     delta = min(np.sqrt(v), np.sqrt(var_u)) / points_per_sd
     return (centered_grid(m, v, delta, width, max_qubits),
             centered_grid(mu_u, var_u, delta, width, max_qubits))
 
 
 def update_grid(m_pred, v_pred, y, var_y, n_qubits, width=5.0):
-    """Common grid for the equality node: centred between prediction and observation, covering
-    `width` standard deviations of the wider message (the starter notebook's convention)."""
+    """Common grid for the equality node, centred between prediction and observation."""
     return grid_around(0.5 * (m_pred + y), max(v_pred, var_y), n_qubits, width=width)
 
 
 def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
                 shots=None, rng=None, encoding="stateprep", points_per_sd=1.5, amplify=False):
-    """One filter step with the quantum nodes (decode / re-encode between them).
+    """One step: addition node, decode, re-encode, equality node, decode.
 
-    1. Predict: addition node on x_{t-1} ~ N(m, v) and u ~ N(mu_u, var_u); decode.
-    2. Update: equality node on the prediction and the likelihood N(y, var_y), re-encoded on a
-       common grid of n_update qubits; decode.
-
-    With shots=None the decoding uses the exact output probabilities. With an integer, each node
-    is read out with `shots` shots (only kept shots count for the equality node); `rng` is a
-    numpy Generator.
-
-    With amplify=True the equality node uses amplitude amplification with the optimal number of
-    Grover iterations (qbp.amplification), so almost every shot of the update is kept. Its output
-    message is the same; only the fraction of kept shots and the circuit length change.
-
-    Returns a dict with the prediction, the posterior, p_succ, the kept shots and the grids.
+    shots=None uses the exact probabilities. amplify=True uses amplitude amplification in the update.
     """
     if shots is not None and rng is None:
         rng = np.random.default_rng()
@@ -141,10 +116,7 @@ def kalman_step(m, v, y, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, n_update=6,
 
 
 def kalman_hybrid(ys, m0=M0, v0=V0, **step_kwargs):
-    """Quantum filter with decode / re-encode between nodes, over several observations.
-
-    Returns a list with the output of kalman_step for each observation.
-    """
+    """Filter over several observations, decoding between the nodes."""
     m, v = m0, v0
     out = []
     for y in ys:
@@ -156,16 +128,9 @@ def kalman_hybrid(ys, m0=M0, v0=V0, **step_kwargs):
 
 def kalman_fully_quantum(ys, n_qubits=7, m0=M0, v0=V0, mu_u=MU_U, var_u=VAR_U, var_y=VAR_Y, points_per_sd=1.5,
                          u_width=5.0):
-    """Quantum filter without decoding in between: the nodes act directly on the x register.
+    """Filter without decoding between the nodes (in-place adder and ancilla update).
 
-    The x register (n_qubits) is updated in place. At every step the driving force is loaded in a small
-    register and added to x, the likelihood rotates one ancilla, and both are reset and used again, so the
-    number of qubits does not grow with the number of steps. The filter is exact on the grid: the only
-    classical information used is the observation.
-
-    Returns a dict: posterior (one (mean, variance) per step, read from the x register conditional on all the
-    ancillas so far), p_step, p_total (probability that all steps up to t are kept), qubits, trace_outside
-    (largest probability found on the outer eighth of the window: must be negligible).
+    trace_outside is the largest probability near the edge of the window: it must be negligible.
     """
     delta = np.sqrt(var_u) / points_per_sd
     gx = Grid(m0 - 0.5 * delta * (2**n_qubits - 1), delta, n_qubits)
